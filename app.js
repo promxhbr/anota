@@ -1722,6 +1722,9 @@ function collectSelectedParagraphBlocks(sel) {
 function createListItemElement(symbolText, textContent, color = activeListColor, level = 0) {
   const li = document.createElement('li');
   li.dataset.level = String(level);
+  li.style.display = 'flex';
+  li.style.alignItems = 'baseline';
+  li.style.flexWrap = 'nowrap';
   if (level > 0) li.style.marginLeft = (level * 28) + 'px';
 
   const bullet = document.createElement('span');
@@ -1730,15 +1733,19 @@ function createListItemElement(symbolText, textContent, color = activeListColor,
   bullet.textContent = symbolText;
   bullet.style.color = color;
   bullet.style.fontSize = '15px';
+  bullet.style.flexShrink = '0';
 
   const contentSpan = document.createElement('span');
   contentSpan.className = 'list-item-content';
-  contentSpan.style.display = 'inline';
+  contentSpan.style.display = 'inline-block';
+  contentSpan.style.flex = '1';
+  contentSpan.style.minWidth = '0';
   contentSpan.style.whiteSpace = 'pre-wrap';
+
   if (textContent) {
     contentSpan.textContent = textContent;
   } else {
-    contentSpan.appendChild(document.createTextNode(''));
+    contentSpan.appendChild(document.createTextNode('\u200B'));
   }
 
   li.appendChild(bullet);
@@ -1749,6 +1756,9 @@ function createListItemElement(symbolText, textContent, color = activeListColor,
 function createListItemElementFromHtml(symbolText, innerHtml, color = activeListColor, level = 0) {
   const li = document.createElement('li');
   li.dataset.level = String(level);
+  li.style.display = 'flex';
+  li.style.alignItems = 'baseline';
+  li.style.flexWrap = 'nowrap';
   if (level > 0) li.style.marginLeft = (level * 28) + 'px';
 
   const bullet = document.createElement('span');
@@ -1757,10 +1767,13 @@ function createListItemElementFromHtml(symbolText, innerHtml, color = activeList
   bullet.textContent = symbolText;
   bullet.style.color = color;
   bullet.style.fontSize = '15px';
+  bullet.style.flexShrink = '0';
 
   const contentSpan = document.createElement('span');
   contentSpan.className = 'list-item-content';
-  contentSpan.style.display = 'inline';
+  contentSpan.style.display = 'inline-block';
+  contentSpan.style.flex = '1';
+  contentSpan.style.minWidth = '0';
   contentSpan.style.whiteSpace = 'pre-wrap';
 
   const cleanedHtml = (innerHtml || '')
@@ -1772,7 +1785,7 @@ function createListItemElementFromHtml(symbolText, innerHtml, color = activeList
   if (cleanedHtml) {
     contentSpan.innerHTML = cleanedHtml;
   } else {
-    contentSpan.appendChild(document.createTextNode(''));
+    contentSpan.appendChild(document.createTextNode('\u200B'));
   }
 
   li.appendChild(bullet);
@@ -1782,11 +1795,11 @@ function createListItemElementFromHtml(symbolText, innerHtml, color = activeList
 
 function getListItemHtmlWithoutBullet(li) {
   const contentBox = li.querySelector('.list-item-content');
-  if (contentBox) return contentBox.innerHTML.trim();
+  if (contentBox) return contentBox.innerHTML.replace(/\u200B/g, '').trim();
 
   const clone = li.cloneNode(true);
   clone.querySelectorAll('.list-bullet-marker').forEach(b => b.remove());
-  return clone.innerHTML.trim();
+  return clone.innerHTML.replace(/\u200B/g, '').trim();
 }
 
 function getListItemTextWithoutBullet(li) {
@@ -1805,18 +1818,18 @@ function focusStartOfListItem(li) {
   if (!li) return;
   const contentBox = li.querySelector('.list-item-content') || li;
 
-  let textNode = null;
   const walker = document.createTreeWalker(contentBox, NodeFilter.SHOW_TEXT);
-  textNode = walker.nextNode();
+  let textNode = walker.nextNode();
 
   if (!textNode) {
-    textNode = document.createTextNode('');
+    textNode = document.createTextNode('\u200B');
     contentBox.insertBefore(textNode, contentBox.firstChild);
   }
 
+  const offset = textNode.nodeValue === '\u200B' ? 1 : 0;
   const sel = window.getSelection();
   const range = document.createRange();
-  range.setStart(textNode, 0);
+  range.setStart(textNode, offset);
   range.collapse(true);
   sel.removeAllRanges();
   sel.addRange(range);
@@ -1851,7 +1864,10 @@ function convertListItemToParagraph(li) {
   if (!li) return;
   const ul = li.closest('ul.custom-list');
   const contentBox = li.querySelector('.list-item-content');
-  const itemHtml = (contentBox ? contentBox.innerHTML : getListItemHtmlWithoutBullet(li)).replace(/^<br\s*\/?>/i, '').trim();
+  const itemHtml = (contentBox ? contentBox.innerHTML : getListItemHtmlWithoutBullet(li))
+    .replace(/\u200B/g, '')
+    .replace(/^<br\s*\/?>/i, '')
+    .trim();
 
   const p = document.createElement('p');
   p.innerHTML = itemHtml || '<br>';
@@ -2018,16 +2034,15 @@ function handleEnterInsideList(e, li) {
       const tempDiv = document.createElement('div');
       tempDiv.appendChild(extracted);
       trailingHtml = tempDiv.innerHTML
+        .replace(/\u200B/g, '')
         .replace(/<\/(p|div)>/gi, '')
         .replace(/<(p|div)[^>]*>/gi, '')
         .replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '')
         .trim();
 
-      if (contentBox.textContent.replace(/\u200B/g, '').trim().length > 0) {
-        contentBox.querySelectorAll('br').forEach(br => br.remove());
-      } else if (!contentBox.querySelector('img')) {
-        contentBox.innerHTML = '';
-        contentBox.appendChild(document.createTextNode(''));
+      contentBox.innerHTML = contentBox.innerHTML.replace(/\u200B/g, '');
+      if (contentBox.textContent.trim().length === 0 && !contentBox.querySelector('img')) {
+        contentBox.textContent = '\u200B';
       }
     }
   }
@@ -2039,11 +2054,7 @@ function handleEnterInsideList(e, li) {
   }
 
   li.after(newLi);
-  rebindDynamicElements();
-
-  requestAnimationFrame(() => {
-    focusStartOfListItem(newLi);
-  });
+  focusStartOfListItem(newLi);
 
   recordPostActionState();
   scheduleAutoSave();
@@ -3503,10 +3514,10 @@ function extractCleanItemHtmlFromLi(liEl) {
     return !(n.nodeType === 3 && !n.textContent.trim());
   });
   if (children.length === 1 && children[0].nodeType === 1 && ['P', 'DIV'].includes(children[0].tagName)) {
-    return children[0].innerHTML.trim() || '<br>';
+    return children[0].innerHTML.trim() || '\u200B';
   }
 
-  return clone.innerHTML.trim() || '<br>';
+  return clone.innerHTML.trim() || '\u200B';
 }
 
 function normalizeExternalListsInDoc(doc) {
@@ -3527,16 +3538,25 @@ function normalizeExternalListsInDoc(doc) {
     Array.from(listEl.children).forEach(child => {
       if (child.tagName !== 'LI') return;
 
-      const nestedList = child.querySelector(':scope > ul, :scope > ol');
-      if (nestedList) nestedList.remove();
+      const nestedLists = Array.from(child.querySelectorAll(':scope > ul, :scope > ol'));
+      nestedLists.forEach(nl => nl.remove());
 
-      const innerHtml = extractCleanItemHtmlFromLi(child);
+      const innerHtml = extractCleanItemHtmlFromLi(child)
+        .replace(/<\/(p|div)>/gi, '<br>')
+        .replace(/<(p|div)[^>]*>/gi, '')
+        .replace(/(<br\s*\/?>\s*){2,}/gi, '<br>')
+        .replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '')
+        .trim() || '\u200B';
+
       const markerText = isOrdered
         ? getOrderedMarkerForIndex(listEl, itemIndex)
         : '•';
 
       const li = doc.createElement('li');
       li.dataset.level = String(baseLevel);
+      li.style.display = 'flex';
+      li.style.alignItems = 'baseline';
+      li.style.flexWrap = 'nowrap';
       if (baseLevel > 0) li.style.marginLeft = (baseLevel * 28) + 'px';
 
       const bullet = doc.createElement('span');
@@ -3545,10 +3565,13 @@ function normalizeExternalListsInDoc(doc) {
       bullet.textContent = markerText;
       bullet.style.color = activeListColor || '#1976d2';
       bullet.style.fontSize = '15px';
+      bullet.style.flexShrink = '0';
 
       const contentSpan = doc.createElement('span');
       contentSpan.className = 'list-item-content';
-      contentSpan.style.display = 'inline';
+      contentSpan.style.display = 'inline-block';
+      contentSpan.style.flex = '1';
+      contentSpan.style.minWidth = '0';
       contentSpan.style.whiteSpace = 'pre-wrap';
       contentSpan.innerHTML = innerHtml;
 
@@ -3556,15 +3579,17 @@ function normalizeExternalListsInDoc(doc) {
       li.appendChild(contentSpan);
       ulCustom.appendChild(li);
 
-      if (nestedList && nestedList.classList.contains('custom-list')) {
-        Array.from(nestedList.children).forEach(subLi => {
-          const curSubLvl = parseInt(subLi.dataset.level || '0', 10) || 0;
-          const nextSubLvl = Math.max(baseLevel + 1, curSubLvl);
-          subLi.dataset.level = String(nextSubLvl);
-          subLi.style.marginLeft = (nextSubLvl * 28) + 'px';
-          ulCustom.appendChild(subLi);
-        });
-      }
+      nestedLists.forEach(nl => {
+        if (nl.classList.contains('custom-list')) {
+          Array.from(nl.children).forEach(subLi => {
+            const curSubLvl = parseInt(subLi.dataset.level || '0', 10) || 0;
+            const nextSubLvl = Math.max(baseLevel + 1, curSubLvl);
+            subLi.dataset.level = String(nextSubLvl);
+            subLi.style.marginLeft = (nextSubLvl * 28) + 'px';
+            ulCustom.appendChild(subLi);
+          });
+        }
+      });
 
       itemIndex++;
     });
@@ -3749,6 +3774,60 @@ editorCanvas.addEventListener('paste', async (e) => {
     e.preventDefault();
     pushUndoState();
     const cleanHtml = sanitizePastedHtml(htmlData);
+
+    const tempContainer = document.createElement('div');
+    tempContainer.innerHTML = cleanHtml;
+    const pastedLists = Array.from(tempContainer.querySelectorAll('ul.custom-list'));
+
+    const sel = window.getSelection();
+    const anchorEl = sel && sel.rangeCount > 0
+      ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
+      : null;
+    const currentLi = anchorEl?.closest('li');
+
+    if (currentLi && currentLi.closest('ul.custom-list') && pastedLists.length > 0) {
+      const targetContentBox = currentLi.querySelector('.list-item-content');
+      const allPastedLis = [];
+      pastedLists.forEach(ul => {
+        Array.from(ul.children).forEach(item => {
+          if (item.tagName === 'LI') allPastedLis.push(item);
+        });
+      });
+
+      if (allPastedLis.length > 0 && targetContentBox) {
+        const firstLi = allPastedLis[0];
+        const firstHtml = firstLi.querySelector('.list-item-content')?.innerHTML || '\u200B';
+        const isTargetEmpty = getListItemTextWithoutBullet(currentLi) === '';
+
+        if (isTargetEmpty) {
+          const firstBullet = firstLi.querySelector('.list-bullet-marker');
+          const curBullet = currentLi.querySelector('.list-bullet-marker');
+          if (firstBullet && curBullet) {
+            curBullet.textContent = firstBullet.textContent;
+            curBullet.style.color = firstBullet.style.color || activeListColor;
+          }
+          targetContentBox.innerHTML = firstHtml;
+        } else {
+          const range = sel.getRangeAt(0);
+          const frag = range.createContextualFragment(firstHtml);
+          range.deleteContents();
+          range.insertNode(frag);
+        }
+
+        let insertAfterNode = currentLi;
+        for (let i = 1; i < allPastedLis.length; i++) {
+          insertAfterNode.after(allPastedLis[i]);
+          insertAfterNode = allPastedLis[i];
+        }
+
+        rebindDynamicElements();
+        focusEndOfListItem(insertAfterNode);
+        recordPostActionState();
+        scheduleAutoSave();
+        return;
+      }
+    }
+
     document.execCommand('insertHTML', false, cleanHtml);
     rebindDynamicElements();
     recordPostActionState();
@@ -4190,6 +4269,11 @@ function migrateLegacyListItems() {
     const bullet = li.querySelector('.list-bullet-marker');
     if (!bullet) return;
 
+    li.style.display = 'flex';
+    li.style.alignItems = 'baseline';
+    li.style.flexWrap = 'nowrap';
+    bullet.style.flexShrink = '0';
+
     if (!li.dataset.level) {
       const ml = parseInt(li.style.marginLeft || '0', 10);
       li.dataset.level = String(ml > 0 ? Math.round(ml / 28) : 0);
@@ -4198,20 +4282,24 @@ function migrateLegacyListItems() {
     if (!li.querySelector('.list-item-content')) {
       const contentSpan = document.createElement('span');
       contentSpan.className = 'list-item-content';
-      contentSpan.style.display = 'inline';
+      contentSpan.style.display = 'inline-block';
+      contentSpan.style.flex = '1';
+      contentSpan.style.minWidth = '0';
       contentSpan.style.whiteSpace = 'pre-wrap';
       const toMove = [];
       li.childNodes.forEach(n => {
         if (n !== bullet) toMove.push(n);
       });
       toMove.forEach(n => contentSpan.appendChild(n));
-      if (!contentSpan.textContent.trim() && !contentSpan.querySelector('img')) {
-        contentSpan.appendChild(document.createTextNode(''));
+      if (!contentSpan.textContent.replace(/\u200B/g, '').trim() && !contentSpan.querySelector('img')) {
+        contentSpan.textContent = '\u200B';
       }
       li.appendChild(contentSpan);
     } else {
       const box = li.querySelector('.list-item-content');
-      box.style.display = 'inline';
+      box.style.display = 'inline-block';
+      box.style.flex = '1';
+      box.style.minWidth = '0';
       box.style.whiteSpace = 'pre-wrap';
     }
   });
