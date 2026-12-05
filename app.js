@@ -99,6 +99,7 @@ function setSyncStatus(status, text) {
   if (!syncBadge) return;
   syncBadge.className = status;
   syncBadge.textContent = text;
+  syncBadge.title = text;
 }
 
 function showToast(msg, duration = 2600) {
