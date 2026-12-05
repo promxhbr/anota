@@ -47,6 +47,7 @@ const editorCanvas = document.getElementById('editor-canvas');
 const bulletPopover = document.getElementById('bullet-editor-popover');
 
 function setSyncStatus(status, text) {
+  if (!syncBadge) return;
   syncBadge.className = status;
   syncBadge.textContent = text;
 }
@@ -83,7 +84,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   }
 });
 
-document.getElementById('logout-btn').addEventListener('click', async () => {
+document.getElementById('logout-btn')?.addEventListener('click', async () => {
   await sb.auth.signOut();
   location.reload();
 });
@@ -235,11 +236,11 @@ document.querySelectorAll('#notebook-color-swatches .swatch-btn').forEach(btn =>
   });
 });
 
-itemModalColorInput.addEventListener('input', (e) => updateSelectedSwatch(e.target.value));
-document.getElementById('item-modal-cancel-btn').addEventListener('click', closeItemModal);
-document.getElementById('add-notebook-btn').addEventListener('click', openCreateNotebookModal);
+itemModalColorInput?.addEventListener('input', (e) => updateSelectedSwatch(e.target.value));
+document.getElementById('item-modal-cancel-btn')?.addEventListener('click', closeItemModal);
+document.getElementById('add-notebook-btn')?.addEventListener('click', openCreateNotebookModal);
 
-document.getElementById('item-modal-save-btn').addEventListener('click', async () => {
+document.getElementById('item-modal-save-btn')?.addEventListener('click', async () => {
   if (!modalState) return;
   const nameVal = itemModalNameInput.value.trim();
   if (!nameVal) return;
@@ -297,7 +298,7 @@ document.getElementById('item-modal-save-btn').addEventListener('click', async (
   closeItemModal();
 });
 
-itemModalDeleteBtn.addEventListener('click', () => {
+itemModalDeleteBtn?.addEventListener('click', () => {
   if (!modalState || modalState.mode !== 'edit') return;
   const { type, id } = modalState;
 
@@ -315,11 +316,11 @@ itemModalDeleteBtn.addEventListener('click', () => {
   confirmDeleteModal.classList.add('open');
 });
 
-document.getElementById('confirm-del-cancel-btn').addEventListener('click', () => {
+document.getElementById('confirm-del-cancel-btn')?.addEventListener('click', () => {
   confirmDeleteModal.classList.remove('open');
 });
 
-document.getElementById('confirm-del-ok-btn').addEventListener('click', async () => {
+document.getElementById('confirm-del-ok-btn')?.addEventListener('click', async () => {
   if (!modalState || modalState.mode !== 'edit') return;
   const { type, id } = modalState;
   setSyncStatus('saving', 'Excluindo...');
@@ -631,7 +632,7 @@ function loadActivePageIntoEditor() {
   rebindDynamicElements();
 }
 
-document.getElementById('add-page-btn').addEventListener('click', async () => {
+document.getElementById('add-page-btn')?.addEventListener('click', async () => {
   if (!activeSectionId) {
     alert('Selecione ou crie uma seção dentro de um caderno primeiro.');
     return;
@@ -648,7 +649,7 @@ document.getElementById('add-page-btn').addEventListener('click', async () => {
   document.getElementById('page-title-input').focus();
 });
 
-document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
+document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
   document.getElementById('sidebar').classList.toggle('collapsed');
 });
 
@@ -663,29 +664,33 @@ const paletteEditHint = document.getElementById('palette-edit-hint');
 const hiddenPaletteColorInput = document.getElementById('hidden-palette-color-input');
 
 function openColorPalettePopover(type, anchorBtn) {
+  if (!colorPalettePopover) return;
   saveCurrentSelection();
   activePaletteType = type;
   isEditingPalette = false;
-  paletteEditHint.style.display = 'none';
-  document.getElementById('toggle-edit-palette-btn').textContent = '✎ Editar';
+  if (paletteEditHint) paletteEditHint.style.display = 'none';
+  const editBtn = document.getElementById('toggle-edit-palette-btn');
+  if (editBtn) editBtn.textContent = '✎ Editar';
 
   if (type === 'text') {
-    palettePopoverTitle.textContent = 'Cor do Texto';
-    paletteActionsRow.style.display = 'none';
+    if (palettePopoverTitle) palettePopoverTitle.textContent = 'Cor do Texto';
+    if (paletteActionsRow) paletteActionsRow.style.display = 'none';
   } else {
-    palettePopoverTitle.textContent = 'Marca-Texto';
-    paletteActionsRow.style.display = 'block';
+    if (palettePopoverTitle) palettePopoverTitle.textContent = 'Marca-Texto';
+    if (paletteActionsRow) paletteActionsRow.style.display = 'block';
   }
 
   renderPaletteSwatches();
 
   const rect = anchorBtn.getBoundingClientRect();
+  colorPalettePopover.style.zIndex = '9999';
   colorPalettePopover.style.display = 'flex';
   colorPalettePopover.style.top = (rect.bottom + 6) + 'px';
   colorPalettePopover.style.left = Math.min(window.innerWidth - 230, Math.max(10, rect.left)) + 'px';
 }
 
 function renderPaletteSwatches() {
+  if (!paletteSwatchesGrid) return;
   paletteSwatchesGrid.innerHTML = '';
   const colors = activePaletteType === 'text' ? textColorPalette : highlightColorPalette;
 
@@ -701,17 +706,23 @@ function renderPaletteSwatches() {
       e.stopPropagation();
       if (isEditingPalette) {
         editingSwatchIndex = idx;
-        hiddenPaletteColorInput.value = hex;
-        hiddenPaletteColorInput.click();
+        if (hiddenPaletteColorInput) {
+          hiddenPaletteColorInput.value = hex;
+          hiddenPaletteColorInput.click();
+        }
       } else {
         restoreSavedSelection();
         if (activePaletteType === 'text') {
-          document.getElementById('text-color-indicator').style.borderBottomColor = hex;
-          document.getElementById('ft-text-color-indicator').style.borderBottomColor = hex;
+          const ind1 = document.getElementById('text-color-indicator');
+          const ind2 = document.getElementById('ft-text-color-indicator');
+          if (ind1) ind1.style.borderBottomColor = hex;
+          if (ind2) ind2.style.borderBottomColor = hex;
           applyFormatting(el => el.style.color = hex);
         } else {
-          document.getElementById('highlight-bar-indicator').setAttribute('fill', hex);
-          document.getElementById('ft-highlight-bar-indicator').setAttribute('fill', hex);
+          const bar1 = document.getElementById('highlight-bar-indicator');
+          const bar2 = document.getElementById('ft-highlight-bar-indicator');
+          if (bar1) bar1.setAttribute('fill', hex);
+          if (bar2) bar2.setAttribute('fill', hex);
           applyFormatting(el => el.style.backgroundColor = hex);
         }
         colorPalettePopover.style.display = 'none';
@@ -722,15 +733,15 @@ function renderPaletteSwatches() {
   });
 }
 
-document.getElementById('toggle-edit-palette-btn').addEventListener('click', (e) => {
+document.getElementById('toggle-edit-palette-btn')?.addEventListener('click', (e) => {
   e.stopPropagation();
   isEditingPalette = !isEditingPalette;
-  paletteEditHint.style.display = isEditingPalette ? 'block' : 'none';
+  if (paletteEditHint) paletteEditHint.style.display = isEditingPalette ? 'block' : 'none';
   e.target.textContent = isEditingPalette ? '✔ Concluir' : '✎ Editar';
   renderPaletteSwatches();
 });
 
-hiddenPaletteColorInput.addEventListener('input', async (e) => {
+hiddenPaletteColorInput?.addEventListener('input', async (e) => {
   if (editingSwatchIndex === null || !activePaletteType) return;
   const newColor = e.target.value;
 
@@ -806,30 +817,27 @@ if (removeHlBtn) {
       }
     }
 
-    colorPalettePopover.style.display = 'none';
+    if (colorPalettePopover) colorPalettePopover.style.display = 'none';
     scheduleAutoSave();
   });
 }
 
-document.getElementById('text-color-menu-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('text', e.currentTarget);
+['text-color-menu-btn', 'ft-text-color-btn'].forEach(id => {
+  document.getElementById(id)?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openColorPalettePopover('text', e.currentTarget);
+  });
 });
-document.getElementById('highlight-color-menu-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('highlight', e.currentTarget);
-});
-document.getElementById('ft-text-color-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('text', e.currentTarget);
-});
-document.getElementById('ft-highlight-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('highlight', e.currentTarget);
+
+['highlight-color-menu-btn', 'ft-highlight-btn'].forEach(id => {
+  document.getElementById(id)?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openColorPalettePopover('highlight', e.currentTarget);
+  });
 });
 
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('#color-palette-popover') && !e.target.closest('.icon-only-color-btn')) {
+  if (colorPalettePopover && !e.target.closest('#color-palette-popover') && !e.target.closest('.icon-only-color-btn')) {
     colorPalettePopover.style.display = 'none';
   }
 });
@@ -920,42 +928,42 @@ function applyFontSizeChange(newSizePx) {
 }
 
 const fontSizeInput = document.getElementById('font-size-input');
-fontSizeInput.addEventListener('mousedown', saveCurrentSelection);
-fontSizeInput.addEventListener('change', () => applyFontSizeChange(fontSizeInput.value));
-fontSizeInput.addEventListener('keydown', (e) => {
+fontSizeInput?.addEventListener('mousedown', saveCurrentSelection);
+fontSizeInput?.addEventListener('change', () => applyFontSizeChange(fontSizeInput.value));
+fontSizeInput?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
     applyFontSizeChange(fontSizeInput.value);
   }
 });
 
-document.getElementById('font-dec-btn').addEventListener('mousedown', saveCurrentSelection);
-document.getElementById('font-dec-btn').addEventListener('click', () => {
+document.getElementById('font-dec-btn')?.addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('font-dec-btn')?.addEventListener('click', () => {
   applyFontSizeChange((parseInt(fontSizeInput.value, 10) || 15) - 1);
 });
 
-document.getElementById('font-inc-btn').addEventListener('mousedown', saveCurrentSelection);
-document.getElementById('font-inc-btn').addEventListener('click', () => {
+document.getElementById('font-inc-btn')?.addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('font-inc-btn')?.addEventListener('click', () => {
   applyFontSizeChange((parseInt(fontSizeInput.value, 10) || 15) + 1);
 });
 
 const ftFontSizeInput = document.getElementById('ft-font-size-input');
-ftFontSizeInput.addEventListener('mousedown', saveCurrentSelection);
-ftFontSizeInput.addEventListener('change', () => applyFontSizeChange(ftFontSizeInput.value));
-ftFontSizeInput.addEventListener('keydown', (e) => {
+ftFontSizeInput?.addEventListener('mousedown', saveCurrentSelection);
+ftFontSizeInput?.addEventListener('change', () => applyFontSizeChange(ftFontSizeInput.value));
+ftFontSizeInput?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
     applyFontSizeChange(ftFontSizeInput.value);
   }
 });
 
-document.getElementById('ft-font-dec-btn').addEventListener('mousedown', saveCurrentSelection);
-document.getElementById('ft-font-dec-btn').addEventListener('click', () => {
+document.getElementById('ft-font-dec-btn')?.addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('ft-font-dec-btn')?.addEventListener('click', () => {
   applyFontSizeChange((parseInt(ftFontSizeInput.value, 10) || 15) - 1);
 });
 
-document.getElementById('ft-font-inc-btn').addEventListener('mousedown', saveCurrentSelection);
-document.getElementById('ft-font-inc-btn').addEventListener('click', () => {
+document.getElementById('ft-font-inc-btn')?.addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('ft-font-inc-btn')?.addEventListener('click', () => {
   applyFontSizeChange((parseInt(ftFontSizeInput.value, 10) || 15) + 1);
 });
 
@@ -978,7 +986,7 @@ document.querySelectorAll('[data-cmd]').forEach(btn => {
   });
 });
 
-document.getElementById('font-family-select').addEventListener('change', (e) => {
+document.getElementById('font-family-select')?.addEventListener('change', (e) => {
   applyFormatting(el => el.style.fontFamily = e.target.value);
 });
 
@@ -989,11 +997,11 @@ function toggleTextCase() {
     el.textContent = isUpper ? current.toLowerCase() : current.toUpperCase();
   });
 }
-document.getElementById('case-toggle-btn').addEventListener('click', toggleTextCase);
-document.getElementById('ft-case-btn').addEventListener('click', toggleTextCase);
+document.getElementById('case-toggle-btn')?.addEventListener('click', toggleTextCase);
+document.getElementById('ft-case-btn')?.addEventListener('click', toggleTextCase);
 
 const formatPainterBtn = document.getElementById('format-painter-btn');
-formatPainterBtn.addEventListener('click', () => {
+formatPainterBtn?.addEventListener('click', () => {
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return;
   const node = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
@@ -1013,6 +1021,7 @@ formatPainterBtn.addEventListener('click', () => {
 
 function renderPresetsSelect() {
   const sel = document.getElementById('preset-styles-select');
+  if (!sel) return;
   sel.innerHTML = '<option value="">Estilos Salvos...</option>';
   presets.forEach((p, idx) => {
     const opt = document.createElement('option');
@@ -1022,7 +1031,7 @@ function renderPresetsSelect() {
   });
 }
 
-document.getElementById('save-preset-btn').addEventListener('click', async () => {
+document.getElementById('save-preset-btn')?.addEventListener('click', async () => {
   const name = prompt('Nome para este estilo pré-definido:');
   if (!name) return;
   const sel = window.getSelection();
@@ -1047,7 +1056,7 @@ document.getElementById('save-preset-btn').addEventListener('click', async () =>
   }
 });
 
-document.getElementById('preset-styles-select').addEventListener('change', (e) => {
+document.getElementById('preset-styles-select')?.addEventListener('change', (e) => {
   const idx = e.target.value;
   if (idx === '') return;
   const p = presets[idx].style_json;
@@ -1070,15 +1079,15 @@ editorCanvas.addEventListener('mouseup', (e) => {
     const node = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
     const currentSize = parseInt(window.getComputedStyle(node).fontSize, 10);
     if (!isNaN(currentSize)) {
-      fontSizeInput.value = currentSize;
-      ftFontSizeInput.value = currentSize;
+      if (fontSizeInput) fontSizeInput.value = currentSize;
+      if (ftFontSizeInput) ftFontSizeInput.value = currentSize;
     }
   }
 
   if (copiedFormat) {
     applyFormatting(el => Object.assign(el.style, copiedFormat));
     copiedFormat = null;
-    formatPainterBtn.classList.remove('active');
+    formatPainterBtn?.classList.remove('active');
     return;
   }
 
@@ -1127,12 +1136,12 @@ function insertCalloutBox(bgColor, borderColor) {
   scheduleAutoSave();
 }
 
-document.getElementById('insert-callout-btn').addEventListener('click', () => {
+document.getElementById('insert-callout-btn')?.addEventListener('click', () => {
   const preset = document.getElementById('callout-preset-select').value.split('|');
   insertCalloutBox(preset[0], preset[1]);
 });
-document.getElementById('callout-custom-color').addEventListener('input', (e) => insertCalloutBox(e.target.value, '#334155'));
-document.getElementById('ft-callout-btn').addEventListener('click', () => {
+document.getElementById('callout-custom-color')?.addEventListener('input', (e) => insertCalloutBox(e.target.value, '#334155'));
+document.getElementById('ft-callout-btn')?.addEventListener('click', () => {
   const preset = document.getElementById('callout-preset-select').value.split('|');
   insertCalloutBox(preset[0], preset[1]);
   document.getElementById('floating-text-menu').style.display = 'none';
@@ -1170,8 +1179,8 @@ function adjustParagraphIndent(deltaPx) {
   scheduleAutoSave();
 }
 
-document.getElementById('indent-btn').addEventListener('click', () => adjustParagraphIndent(32));
-document.getElementById('outdent-btn').addEventListener('click', () => adjustParagraphIndent(-32));
+document.getElementById('indent-btn')?.addEventListener('click', () => adjustParagraphIndent(32));
+document.getElementById('outdent-btn')?.addEventListener('click', () => adjustParagraphIndent(-32));
 
 editorCanvas.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') {
@@ -1183,7 +1192,7 @@ editorCanvas.addEventListener('keydown', (e) => {
   }
 });
 
-document.getElementById('list-symbol-select').addEventListener('change', (e) => {
+document.getElementById('list-symbol-select')?.addEventListener('change', (e) => {
   const sym = e.target.value;
   if (!sym) return;
   pushUndoState();
@@ -1208,7 +1217,7 @@ document.getElementById('list-symbol-select').addEventListener('change', (e) => 
   e.target.value = '';
 });
 
-document.getElementById('close-bullet-popover').addEventListener('click', () => bulletPopover.style.display = 'none');
+document.getElementById('close-bullet-popover')?.addEventListener('click', () => bulletPopover.style.display = 'none');
 document.querySelectorAll('.bullet-sym-opt').forEach(btn => {
   btn.addEventListener('click', () => {
     if (!activeBulletEl) return;
@@ -1217,17 +1226,17 @@ document.querySelectorAll('.bullet-sym-opt').forEach(btn => {
     scheduleAutoSave();
   });
 });
-document.getElementById('bullet-color-input').addEventListener('input', (e) => {
+document.getElementById('bullet-color-input')?.addEventListener('input', (e) => {
   if (activeBulletEl) { activeBulletEl.style.color = e.target.value; scheduleAutoSave(); }
 });
-document.getElementById('bullet-size-input').addEventListener('input', (e) => {
+document.getElementById('bullet-size-input')?.addEventListener('input', (e) => {
   if (activeBulletEl) { activeBulletEl.style.fontSize = e.target.value + 'px'; scheduleAutoSave(); }
 });
 
 /* ==========================================================================
    TABELAS: REDIMENSIONAMENTO E MULTI-SELEÇÃO (CTRL+CLIQUE / ARRASTAR)
    ========================================================================== */
-document.getElementById('insert-table-btn').addEventListener('click', () => {
+document.getElementById('insert-table-btn')?.addEventListener('click', () => {
   pushUndoState();
   const rows = parseInt(prompt('Número de linhas:', '3'), 10) || 3;
   const cols = parseInt(prompt('Número de colunas:', '3'), 10) || 3;
@@ -1346,7 +1355,7 @@ function showTableMenu(table) {
   menu.style.left = Math.max(16, rect.left) + 'px';
 }
 
-document.getElementById('tbl-add-row-below').addEventListener('click', () => {
+document.getElementById('tbl-add-row-below')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
   const rowIdx = activeCell.parentElement.rowIndex;
@@ -1361,7 +1370,7 @@ document.getElementById('tbl-add-row-below').addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-document.getElementById('tbl-del-row').addEventListener('click', () => {
+document.getElementById('tbl-del-row')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
   if (activeTable.rows.length > 1) activeTable.deleteRow(activeCell.parentElement.rowIndex);
@@ -1369,7 +1378,7 @@ document.getElementById('tbl-del-row').addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-document.getElementById('tbl-add-col-right').addEventListener('click', () => {
+document.getElementById('tbl-add-col-right')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
   const colIdx = activeCell.cellIndex;
@@ -1382,7 +1391,7 @@ document.getElementById('tbl-add-col-right').addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-document.getElementById('tbl-del-col').addEventListener('click', () => {
+document.getElementById('tbl-del-col')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
   const colIdx = activeCell.cellIndex;
@@ -1391,14 +1400,14 @@ document.getElementById('tbl-del-col').addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-document.getElementById('tbl-cell-bg').addEventListener('input', (e) => {
+document.getElementById('tbl-cell-bg')?.addEventListener('input', (e) => {
   const color = e.target.value;
   if (selectedCells.size > 0) selectedCells.forEach(c => c.style.backgroundColor = color);
   else if (activeCell) activeCell.style.backgroundColor = color;
   scheduleAutoSave();
 });
 
-document.getElementById('tbl-del-table').addEventListener('click', () => {
+document.getElementById('tbl-del-table')?.addEventListener('click', () => {
   if (!activeTable) return;
   pushUndoState();
   activeTable.remove();
@@ -1514,6 +1523,7 @@ function updateFloatingTextMenu() {
 }
 
 function makeMenuDraggable(menuEl, handleEl) {
+  if (!menuEl || !handleEl) return;
   let isDragging = false, offsetX = 0, offsetY = 0;
   handleEl.addEventListener('mousedown', (e) => {
     isDragging = true;
@@ -1593,8 +1603,8 @@ editorCanvas.addEventListener('input', () => {
   pushUndoState();
   scheduleAutoSave();
 });
-document.getElementById('page-title-input').addEventListener('input', scheduleAutoSave);
-document.getElementById('undo-btn').addEventListener('click', performUndo);
+document.getElementById('page-title-input')?.addEventListener('input', scheduleAutoSave);
+document.getElementById('undo-btn')?.addEventListener('click', performUndo);
 
 // Inicializa
 initAuth();
