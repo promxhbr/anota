@@ -16,8 +16,22 @@ let expandedNotebookIds = new Set();
 let activeSectionId = null;
 let activePageId = null;
 
-// Controle do Modal de Edição e Exclusão
-let editingTarget = null; // { type: 'notebook' | 'section' | 'page', id: string }
+// Controle do Modal Centralizado (Criar Caderno / Editar Caderno, Seção ou Página)
+let modalState = null; // { mode: 'create-notebook' | 'edit', type: 'notebook' | 'section' | 'page', id?: string }
+
+// Paletas de 6 cores persistentes no Supabase (user_presets)
+const DEFAULT_TEXT_COLORS = ['#1c1b1f', '#d32f2f', '#1976d2', '#2e7d32', '#ed6c02', '#7b1fa2'];
+const DEFAULT_HIGHLIGHT_COLORS = ['#fef08a', '#bbf7d0', '#bfdbfe', '#fecdd3', '#e9d5ff', '#fed7aa'];
+let textColorPalette = [...DEFAULT_TEXT_COLORS];
+let highlightColorPalette = [...DEFAULT_HIGHLIGHT_COLORS];
+let textPaletteRowId = null;
+let highlightPaletteRowId = null;
+let activePaletteType = null; // 'text' | 'highlight'
+let isEditingPalette = false;
+let editingSwatchIndex = null;
+
+// Preservação de Seleção ao clicar nos inputs de tamanho da fonte
+let savedSelectionRange = null;
 
 let undoStack = [];
 const MAX_UNDO = 40;
@@ -89,29 +103,22 @@ async function loadAllFromSupabase() {
   notebooks = nbRes.data || [];
   sections = secRes.data || [];
   pages = pageRes.data || [];
-  presets = preRes.data || [];
+  const allPresets = preRes.data || [];
 
-  if (notebooks.length === 0) {
-    const { data: nb } = await sb.from('notebooks').insert({
-      user_id: currentUser.id, name: 'Estudos Gerais', color: '#2563eb', position: 0
-    }).select().single();
-    notebooks.push(nb);
-
-    const { data: sec } = await sb.from('sections').insert({
-      user_id: currentUser.id, notebook_id: nb.id, name: 'Anotações', position: 0
-    }).select().single();
-    sections.push(sec);
-
-    const { data: pg } = await sb.from('pages').insert({
-      user_id: currentUser.id,
-      section_id: sec.id,
-      title: 'Primeira Página',
-      content: '<p>Pronto para anotar com sincronização Supabase!</p>',
-      is_subpage: false,
-      position: 0
-    }).select().single();
-    pages.push(pg);
+  // Separa paletas de cores salvas no Supabase dos estilos de texto
+  const txtPalRow = allPresets.find(p => p.name === '__SYS_TEXT_PALETTE__');
+  if (txtPalRow && Array.isArray(txtPalRow.style_json?.colors)) {
+    textColorPalette = txtPalRow.style_json.colors;
+    textPaletteRowId = txtPalRow.id;
   }
+
+  const hlPalRow = allPresets.find(p => p.name === '__SYS_HIGHLIGHT_PALETTE__');
+  if (hlPalRow && Array.isArray(hlPalRow.style_json?.colors)) {
+    highlightColorPalette = hlPalRow.style_json.colors;
+    highlightPaletteRowId = hlPalRow.id;
+  }
+
+  presets = allPresets.filter(p => !p.name.startsWith('__SYS_'));
 
   activeNotebookId = notebooks[0]?.id || null;
   if (activeNotebookId) expandedNotebookIds.add(activeNotebookId);
@@ -152,51 +159,67 @@ async function saveCurrentPageToSupabase() {
 }
 
 /* ==========================================================================
-   MODAL DE EDIÇÃO E POPUP CENTRALIZADO DE EXCLUSÃO
+   MODAL CENTRALIZADO: CRIAR CADERNO (EM BRANCO) E EDITAR / EXCLUIR ITENS
    ========================================================================== */
-const editModal = document.getElementById('edit-item-modal');
-const editModalTitle = document.getElementById('edit-modal-title');
-const editItemNameInput = document.getElementById('edit-item-name');
-const editColorGroup = document.getElementById('edit-color-group');
-const editItemColorInput = document.getElementById('edit-item-color');
+const itemModal = document.getElementById('item-modal');
+const itemModalTitle = document.getElementById('item-modal-title');
+const itemModalNameInput = document.getElementById('item-modal-name');
+const itemModalColorGroup = document.getElementById('item-modal-color-group');
+const itemModalColorInput = document.getElementById('item-modal-color');
+const itemModalDeleteBtn = document.getElementById('item-modal-delete-btn');
 
 const confirmDeleteModal = document.getElementById('confirm-delete-modal');
 const confirmDeleteMsg = document.getElementById('confirm-delete-msg');
 
+function openCreateNotebookModal() {
+  modalState = { mode: 'create-notebook', type: 'notebook' };
+  itemModalTitle.textContent = 'Novo Caderno';
+  itemModalNameInput.value = '';
+  itemModalColorGroup.style.display = 'flex';
+  itemModalDeleteBtn.style.display = 'none';
+  const defaultColor = '#1976d2';
+  itemModalColorInput.value = defaultColor;
+  updateSelectedSwatch(defaultColor);
+
+  itemModal.classList.add('open');
+  itemModalNameInput.focus();
+}
+
 function openEditModal(type, id) {
-  editingTarget = { type, id };
+  modalState = { mode: 'edit', type, id };
+  itemModalDeleteBtn.style.display = 'inline-block';
 
   if (type === 'notebook') {
     const nb = notebooks.find(n => n.id === id);
     if (!nb) return;
-    editModalTitle.textContent = 'Editar Caderno';
-    editItemNameInput.value = nb.name;
-    editColorGroup.style.display = 'flex';
-    const currentColor = nb.color || '#2563eb';
-    editItemColorInput.value = currentColor;
+    itemModalTitle.textContent = 'Editar Caderno';
+    itemModalNameInput.value = nb.name;
+    itemModalColorGroup.style.display = 'flex';
+    const currentColor = nb.color || '#1976d2';
+    itemModalColorInput.value = currentColor;
     updateSelectedSwatch(currentColor);
   } else if (type === 'section') {
     const sec = sections.find(s => s.id === id);
     if (!sec) return;
-    editModalTitle.textContent = 'Editar Seção';
-    editItemNameInput.value = sec.name;
-    editColorGroup.style.display = 'none';
+    itemModalTitle.textContent = 'Editar Seção';
+    itemModalNameInput.value = sec.name;
+    itemModalColorGroup.style.display = 'none';
   } else if (type === 'page') {
     const pg = pages.find(p => p.id === id);
     if (!pg) return;
-    editModalTitle.textContent = pg.is_subpage ? 'Editar Subpágina' : 'Editar Página';
-    editItemNameInput.value = pg.title;
-    editColorGroup.style.display = 'none';
+    itemModalTitle.textContent = pg.is_subpage ? 'Editar Subpágina' : 'Editar Página';
+    itemModalNameInput.value = pg.title;
+    itemModalColorGroup.style.display = 'none';
   }
 
-  editModal.classList.add('open');
-  editItemNameInput.focus();
-  editItemNameInput.select();
+  itemModal.classList.add('open');
+  itemModalNameInput.focus();
+  itemModalNameInput.select();
 }
 
-function closeEditModal() {
-  editModal.classList.remove('open');
-  editingTarget = null;
+function closeItemModal() {
+  itemModal.classList.remove('open');
+  modalState = null;
 }
 
 function updateSelectedSwatch(hex) {
@@ -208,83 +231,87 @@ function updateSelectedSwatch(hex) {
 document.querySelectorAll('#notebook-color-swatches .swatch-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const color = btn.dataset.color;
-    editItemColorInput.value = color;
+    itemModalColorInput.value = color;
     updateSelectedSwatch(color);
   });
 });
 
-editItemColorInput.addEventListener('input', (e) => {
-  updateSelectedSwatch(e.target.value);
-});
+itemModalColorInput.addEventListener('input', (e) => updateSelectedSwatch(e.target.value));
+document.getElementById('item-modal-cancel-btn').addEventListener('click', closeItemModal);
+document.getElementById('add-notebook-btn').addEventListener('click', openCreateNotebookModal);
 
-document.getElementById('edit-modal-cancel-btn').addEventListener('click', closeEditModal);
+document.getElementById('item-modal-save-btn').addEventListener('click', async () => {
+  if (!modalState) return;
+  const nameVal = itemModalNameInput.value.trim();
+  if (!nameVal) return;
 
-document.getElementById('edit-modal-save-btn').addEventListener('click', async () => {
-  if (!editingTarget) return;
-  const newName = editItemNameInput.value.trim();
-  if (!newName) return;
-
-  const { type, id } = editingTarget;
   setSyncStatus('saving', 'Salvando...');
 
-  if (type === 'notebook') {
-    const nb = notebooks.find(n => n.id === id);
-    if (nb) {
-      nb.name = newName;
-      nb.color = editItemColorInput.value;
+  if (modalState.mode === 'create-notebook') {
+    // Cria o caderno em branco (sem nenhuma seção pré-definida)
+    const chosenColor = itemModalColorInput.value;
+    const { data: nb, error } = await sb.from('notebooks').insert({
+      user_id: currentUser.id,
+      name: nameVal,
+      color: chosenColor,
+      position: notebooks.length
+    }).select().single();
+
+    if (!error && nb) {
+      notebooks.push(nb);
+      expandedNotebookIds.add(nb.id);
+      activeNotebookId = nb.id;
+      activeSectionId = null;
+      activePageId = null;
       renderAllNav();
-      await sb.from('notebooks').update({ name: nb.name, color: nb.color }).eq('id', nb.id);
     }
-  } else if (type === 'section') {
-    const sec = sections.find(s => s.id === id);
-    if (sec) {
-      sec.name = newName;
-      renderNotebooksTree();
-      await sb.from('sections').update({ name: sec.name }).eq('id', sec.id);
-    }
-  } else if (type === 'page') {
-    const pg = pages.find(p => p.id === id);
-    if (pg) {
-      pg.title = newName;
-      if (pg.id === activePageId) {
-        document.getElementById('page-title-input').value = pg.title;
+  } else if (modalState.mode === 'edit') {
+    const { type, id } = modalState;
+    if (type === 'notebook') {
+      const nb = notebooks.find(n => n.id === id);
+      if (nb) {
+        nb.name = nameVal;
+        nb.color = itemModalColorInput.value;
+        renderAllNav();
+        await sb.from('notebooks').update({ name: nb.name, color: nb.color }).eq('id', nb.id);
       }
-      renderPagesList();
-      await sb.from('pages').update({ title: pg.title }).eq('id', pg.id);
+    } else if (type === 'section') {
+      const sec = sections.find(s => s.id === id);
+      if (sec) {
+        sec.name = nameVal;
+        renderNotebooksTree();
+        await sb.from('sections').update({ name: sec.name }).eq('id', sec.id);
+      }
+    } else if (type === 'page') {
+      const pg = pages.find(p => p.id === id);
+      if (pg) {
+        pg.title = nameVal;
+        if (pg.id === activePageId) {
+          document.getElementById('page-title-input').value = pg.title;
+        }
+        renderPagesList();
+        await sb.from('pages').update({ title: pg.title }).eq('id', pg.id);
+      }
     }
   }
 
   setSyncStatus('', 'Sincronizado');
-  closeEditModal();
+  closeItemModal();
 });
 
-// Abre o popup centralizado de confirmação de exclusão
-document.getElementById('edit-modal-delete-btn').addEventListener('click', () => {
-  if (!editingTarget) return;
-  const { type, id } = editingTarget;
+// Exclusão com Pop-up de Confirmação Centralizado
+itemModalDeleteBtn.addEventListener('click', () => {
+  if (!modalState || modalState.mode !== 'edit') return;
+  const { type, id } = modalState;
 
   if (type === 'notebook') {
-    if (notebooks.length <= 1) {
-      alert('Mantenha pelo menos um caderno.');
-      return;
-    }
     const nb = notebooks.find(n => n.id === id);
-    confirmDeleteMsg.textContent = `Deseja realmente excluir o caderno "${nb?.name}" e todas as suas seções e páginas?`;
+    confirmDeleteMsg.textContent = `Deseja realmente excluir o caderno "${nb?.name}" e todo o seu conteúdo?`;
   } else if (type === 'section') {
     const sec = sections.find(s => s.id === id);
-    const siblings = sections.filter(s => s.notebook_id === sec?.notebook_id);
-    if (siblings.length <= 1) {
-      alert('Mantenha pelo menos uma seção neste caderno.');
-      return;
-    }
     confirmDeleteMsg.textContent = `Deseja realmente excluir a seção "${sec?.name}" e todas as suas páginas?`;
   } else if (type === 'page') {
     const pg = pages.find(p => p.id === id);
-    const siblings = pages.filter(p => p.section_id === pg?.section_id);
-    if (siblings.length <= 1) {
-      alert('Mantenha pelo menos uma página nesta seção.');
-      return;
-    }
     confirmDeleteMsg.textContent = `Deseja realmente excluir "${pg?.title}"?`;
   }
 
@@ -296,15 +323,18 @@ document.getElementById('confirm-del-cancel-btn').addEventListener('click', () =
 });
 
 document.getElementById('confirm-del-ok-btn').addEventListener('click', async () => {
-  if (!editingTarget) return;
-  const { type, id } = editingTarget;
+  if (!modalState || modalState.mode !== 'edit') return;
+  const { type, id } = modalState;
   setSyncStatus('saving', 'Excluindo...');
 
   if (type === 'notebook') {
     await sb.from('notebooks').delete().eq('id', id);
     notebooks = notebooks.filter(n => n.id !== id);
+    const removedSecIds = sections.filter(s => s.notebook_id === id).map(s => s.id);
     sections = sections.filter(s => s.notebook_id !== id);
+    pages = pages.filter(p => !removedSecIds.includes(p.section_id));
     expandedNotebookIds.delete(id);
+
     if (activeNotebookId === id) {
       activeNotebookId = notebooks[0]?.id || null;
       if (activeNotebookId) expandedNotebookIds.add(activeNotebookId);
@@ -337,11 +367,11 @@ document.getElementById('confirm-del-ok-btn').addEventListener('click', async ()
 
   setSyncStatus('', 'Sincronizado');
   confirmDeleteModal.classList.remove('open');
-  closeEditModal();
+  closeItemModal();
 });
 
 /* ==========================================================================
-   ÁRVORE DE CADERNOS + SEÇÕES EXPANSÍVEIS ABAIXO DO CADERNO
+   ÁRVORE DE CADERNOS (SEM BOLINHA) + SEÇÕES EXPANSÍVEIS ABAIXO
    ========================================================================== */
 function renderAllNav() {
   renderNotebooksTree();
@@ -356,28 +386,26 @@ function renderNotebooksTree() {
   notebooks.forEach((nb, nbIdx) => {
     const isExpanded = expandedNotebookIds.has(nb.id);
     const isNbActive = nb.id === activeNotebookId;
-    const nbColor = nb.color || '#2563eb';
+    const nbColor = nb.color || '#1976d2';
 
     const groupLi = document.createElement('li');
     groupLi.className = 'notebook-group';
 
-    // Linha do Caderno
     const nbRow = document.createElement('div');
     nbRow.className = 'tree-item notebook-row' + (isExpanded ? ' expanded' : '') + (isNbActive ? ' active' : '');
     nbRow.draggable = true;
     nbRow.style.borderLeft = `4px solid ${nbColor}`;
 
+    // Sem bolinha colorida ao lado do nome
     nbRow.innerHTML = `
       <span class="nb-caret">${isExpanded ? '▼' : '▶'}</span>
-      <span class="nb-color-dot" style="background:${nbColor}"></span>
       <span class="item-title">${escapeHtml(nb.name)}</span>
       <div class="item-actions">
-        <button class="mini-icon-btn add-sec-btn" title="Nova Seção neste Caderno">+</button>
+        <button class="mini-icon-btn add-sec-btn" title="Nova Seção">+</button>
         <button class="mini-icon-btn edit-btn" title="Editar Caderno">✎</button>
       </div>
     `;
 
-    // Clicar no caderno expande/recolhe suas seções abaixo dele e seleciona a primeira seção
     nbRow.addEventListener('click', (e) => {
       if (e.target.closest('.item-actions')) return;
 
@@ -395,7 +423,7 @@ function renderNotebooksTree() {
       renderAllNav();
     });
 
-    // Adicionar nova seção dentro deste caderno
+    // Criar nova seção dentro deste caderno
     nbRow.querySelector('.add-sec-btn').addEventListener('click', async (e) => {
       e.stopPropagation();
       const name = prompt(`Nova seção em "${nb.name}":`, 'Nova Seção');
@@ -407,25 +435,18 @@ function renderNotebooksTree() {
       }).select().single();
       sections.push(sec);
 
-      const { data: pg } = await sb.from('pages').insert({
-        user_id: currentUser.id, section_id: sec.id, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, position: 0
-      }).select().single();
-      pages.push(pg);
-
       expandedNotebookIds.add(nb.id);
       activeNotebookId = nb.id;
       activeSectionId = sec.id;
-      activePageId = pg.id;
+      activePageId = null;
       renderAllNav();
     });
 
-    // Botão Editar Caderno
     nbRow.querySelector('.edit-btn').addEventListener('click', (e) => {
       e.stopPropagation();
       openEditModal('notebook', nb.id);
     });
 
-    // Drag & Drop vertical dos Cadernos
     setupVerticalDragDrop(nbRow, nbIdx, notebooks, async () => {
       renderNotebooksTree();
       await Promise.all(notebooks.map((item, i) =>
@@ -435,57 +456,61 @@ function renderNotebooksTree() {
 
     groupLi.appendChild(nbRow);
 
-    // Lista de Seções abaixo do Caderno (quando expandido)
     if (isExpanded) {
       const secUl = document.createElement('ul');
       secUl.className = 'nested-sections-list';
       secUl.style.borderLeftColor = nbColor;
 
       const nbSections = sections.filter(s => s.notebook_id === nb.id);
-      nbSections.forEach((sec, secIdx) => {
-        const secLi = document.createElement('li');
-        const isSecActive = sec.id === activeSectionId;
-        secLi.className = 'tree-item section-row' + (isSecActive ? ' active' : '');
-        secLi.draggable = true;
+      if (nbSections.length === 0) {
+        const emptyLi = document.createElement('li');
+        emptyLi.className = 'empty-sections-hint';
+        emptyLi.textContent = 'Clique em + no caderno para criar uma seção';
+        secUl.appendChild(emptyLi);
+      } else {
+        nbSections.forEach((sec, secIdx) => {
+          const secLi = document.createElement('li');
+          const isSecActive = sec.id === activeSectionId;
+          secLi.className = 'tree-item section-row' + (isSecActive ? ' active' : '');
+          secLi.draggable = true;
 
-        if (isSecActive) {
-          secLi.style.borderColor = nbColor;
-        }
+          if (isSecActive) secLi.style.borderColor = nbColor;
 
-        secLi.innerHTML = `
-          <span style="color:${nbColor}">📑</span>
-          <span class="item-title">${escapeHtml(sec.name)}</span>
-          <div class="item-actions">
-            <button class="mini-icon-btn edit-btn" title="Editar Seção">✎</button>
-          </div>
-        `;
+          secLi.innerHTML = `
+            <span style="color:${nbColor}">📑</span>
+            <span class="item-title">${escapeHtml(sec.name)}</span>
+            <div class="item-actions">
+              <button class="mini-icon-btn edit-btn" title="Editar Seção">✎</button>
+            </div>
+          `;
 
-        secLi.addEventListener('click', (e) => {
-          if (e.target.closest('.item-actions')) return;
-          activeNotebookId = nb.id;
-          activeSectionId = sec.id;
-          activePageId = pages.find(p => p.section_id === sec.id)?.id || null;
-          renderNotebooksTree();
-          renderPagesList();
-          loadActivePageIntoEditor();
+          secLi.addEventListener('click', (e) => {
+            if (e.target.closest('.item-actions')) return;
+            activeNotebookId = nb.id;
+            activeSectionId = sec.id;
+            activePageId = pages.find(p => p.section_id === sec.id)?.id || null;
+            renderNotebooksTree();
+            renderPagesList();
+            loadActivePageIntoEditor();
+          });
+
+          secLi.querySelector('.edit-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            openEditModal('section', sec.id);
+          });
+
+          setupVerticalDragDrop(secLi, secIdx, nbSections, async () => {
+            nbSections.forEach((s, i) => s.position = i);
+            sections.sort((a, b) => a.position - b.position);
+            renderNotebooksTree();
+            await Promise.all(nbSections.map((item, i) =>
+              sb.from('sections').update({ position: i }).eq('id', item.id)
+            ));
+          });
+
+          secUl.appendChild(secLi);
         });
-
-        secLi.querySelector('.edit-btn').addEventListener('click', (e) => {
-          e.stopPropagation();
-          openEditModal('section', sec.id);
-        });
-
-        setupVerticalDragDrop(secLi, secIdx, nbSections, async () => {
-          nbSections.forEach((s, i) => s.position = i);
-          sections.sort((a, b) => a.position - b.position);
-          renderNotebooksTree();
-          await Promise.all(nbSections.map((item, i) =>
-            sb.from('sections').update({ position: i }).eq('id', item.id)
-          ));
-        });
-
-        secUl.appendChild(secLi);
-      });
+      }
 
       groupLi.appendChild(secUl);
     }
@@ -500,7 +525,7 @@ function renderPagesList() {
   if (!activeSectionId) return;
 
   const activeNb = notebooks.find(n => n.id === activeNotebookId);
-  const accentColor = activeNb?.color || '#2563eb';
+  const accentColor = activeNb?.color || '#1976d2';
 
   const secPages = pages.filter(p => p.section_id === activeSectionId);
   secPages.forEach((page, idx) => {
@@ -508,12 +533,8 @@ function renderPagesList() {
     li.className = 'tree-item ' + (page.is_subpage ? 'subpage-item' : 'page-item') + (page.id === activePageId ? ' active' : '');
     li.draggable = true;
 
-    if (!page.is_subpage) {
-      li.style.borderLeftColor = accentColor;
-    }
-    if (page.id === activePageId) {
-      li.style.borderColor = accentColor;
-    }
+    if (!page.is_subpage) li.style.borderLeftColor = accentColor;
+    if (page.id === activePageId) li.style.borderColor = accentColor;
 
     li.innerHTML = `
       <span class="item-title">${escapeHtml(page.title || 'Sem título')}</span>
@@ -550,7 +571,6 @@ function renderPagesList() {
       openEditModal('page', page.id);
     });
 
-    // Arrastar vertical + horizontal (Página <-> Subpágina)
     let dragStartX = 0;
     li.addEventListener('dragstart', (e) => {
       dragStartX = e.clientX;
@@ -605,43 +625,22 @@ function loadActivePageIntoEditor() {
   const titleInput = document.getElementById('page-title-input');
   if (!page) {
     titleInput.value = '';
+    titleInput.placeholder = activeSectionId ? 'Crie uma página na coluna ao lado...' : 'Crie ou selecione uma seção...';
     editorCanvas.innerHTML = '';
     return;
   }
+  titleInput.placeholder = 'Título da Página...';
   titleInput.value = page.title;
   editorCanvas.innerHTML = page.content || '<p><br></p>';
   undoStack = [editorCanvas.innerHTML];
   rebindDynamicElements();
 }
 
-/* Botões Criar Novo Caderno e Página */
-document.getElementById('add-notebook-btn').addEventListener('click', async () => {
-  const name = prompt('Nome do novo Caderno:', 'Novo Caderno');
-  if (!name || !name.trim()) return;
-  const { data: nb } = await sb.from('notebooks').insert({
-    user_id: currentUser.id, name: name.trim(), color: '#2563eb', position: notebooks.length
-  }).select().single();
-  notebooks.push(nb);
-
-  const { data: sec } = await sb.from('sections').insert({
-    user_id: currentUser.id, notebook_id: nb.id, name: 'Geral', position: 0
-  }).select().single();
-  sections.push(sec);
-
-  const { data: pg } = await sb.from('pages').insert({
-    user_id: currentUser.id, section_id: sec.id, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, position: 0
-  }).select().single();
-  pages.push(pg);
-
-  expandedNotebookIds.add(nb.id);
-  activeNotebookId = nb.id;
-  activeSectionId = sec.id;
-  activePageId = pg.id;
-  renderAllNav();
-});
-
 document.getElementById('add-page-btn').addEventListener('click', async () => {
-  if (!activeSectionId) return;
+  if (!activeSectionId) {
+    alert('Selecione ou crie uma seção dentro de um caderno primeiro.');
+    return;
+  }
   const count = pages.filter(p => p.section_id === activeSectionId).length;
   const { data: pg } = await sb.from('pages').insert({
     user_id: currentUser.id, section_id: activeSectionId, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, position: count
@@ -659,8 +658,166 @@ document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   EDITOR DE TEXTO, FORMATAÇÃO E MULTI-SELEÇÃO COM CTRL
+   PALETA DE 6 CORES (TEXTO E MARCA-TEXTO) COM EDIÇÃO E PERSISTÊNCIA SUPABASE
    ========================================================================== */
+const colorPalettePopover = document.getElementById('color-palette-popover');
+const palettePopoverTitle = document.getElementById('palette-popover-title');
+const paletteSwatchesGrid = document.getElementById('palette-swatches-grid');
+const paletteActionsRow = document.getElementById('palette-actions-row');
+const paletteEditHint = document.getElementById('palette-edit-hint');
+const hiddenPaletteColorInput = document.getElementById('hidden-palette-color-input');
+
+function openColorPalettePopover(type, anchorBtn) {
+  saveCurrentSelection();
+  activePaletteType = type;
+  isEditingPalette = false;
+  paletteEditHint.style.display = 'none';
+  document.getElementById('toggle-edit-palette-btn').textContent = '✎ Editar';
+
+  if (type === 'text') {
+    palettePopoverTitle.textContent = 'Cor do Texto';
+    paletteActionsRow.style.display = 'none';
+  } else {
+    palettePopoverTitle.textContent = 'Marca-Texto';
+    paletteActionsRow.style.display = 'block';
+  }
+
+  renderPaletteSwatches();
+
+  const rect = anchorBtn.getBoundingClientRect();
+  colorPalettePopover.style.display = 'flex';
+  colorPalettePopover.style.top = (rect.bottom + 6) + 'px';
+  colorPalettePopover.style.left = Math.min(window.innerWidth - 230, Math.max(10, rect.left)) + 'px';
+}
+
+function renderPaletteSwatches() {
+  paletteSwatchesGrid.innerHTML = '';
+  const colors = activePaletteType === 'text' ? textColorPalette : highlightColorPalette;
+
+  colors.forEach((hex, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'palette-color-btn' + (isEditingPalette ? ' editing-mode' : '');
+    btn.style.backgroundColor = hex;
+    btn.title = isEditingPalette ? 'Clique para alterar esta cor' : hex;
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isEditingPalette) {
+        editingSwatchIndex = idx;
+        hiddenPaletteColorInput.value = hex;
+        hiddenPaletteColorInput.click();
+      } else {
+        restoreSavedSelection();
+        if (activePaletteType === 'text') {
+          document.getElementById('text-color-indicator').style.borderBottomColor = hex;
+          document.getElementById('ft-text-color-indicator').style.borderBottomColor = hex;
+          applyFormatting(el => el.style.color = hex);
+        } else {
+          document.getElementById('highlight-bar-indicator').setAttribute('fill', hex);
+          document.getElementById('ft-highlight-bar-indicator').setAttribute('fill', hex);
+          applyFormatting(el => el.style.backgroundColor = hex);
+        }
+        colorPalettePopover.style.display = 'none';
+      }
+    });
+
+    paletteSwatchesGrid.appendChild(btn);
+  });
+}
+
+document.getElementById('toggle-edit-palette-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  isEditingPalette = !isEditingPalette;
+  paletteEditHint.style.display = isEditingPalette ? 'block' : 'none';
+  e.target.textContent = isEditingPalette ? '✔ Concluir' : '✎ Editar';
+  renderPaletteSwatches();
+});
+
+hiddenPaletteColorInput.addEventListener('input', async (e) => {
+  if (editingSwatchIndex === null || !activePaletteType) return;
+  const newColor = e.target.value;
+
+  if (activePaletteType === 'text') {
+    textColorPalette[editingSwatchIndex] = newColor;
+  } else {
+    highlightColorPalette[editingSwatchIndex] = newColor;
+  }
+  renderPaletteSwatches();
+  await persistColorPaletteToSupabase(activePaletteType);
+});
+
+async function persistColorPaletteToSupabase(type) {
+  setSyncStatus('saving', 'Salvando cores...');
+  const sysName = type === 'text' ? '__SYS_TEXT_PALETTE__' : '__SYS_HIGHLIGHT_PALETTE__';
+  const colorsArr = type === 'text' ? textColorPalette : highlightColorPalette;
+  const existingId = type === 'text' ? textPaletteRowId : highlightPaletteRowId;
+
+  if (existingId) {
+    await sb.from('user_presets').update({ style_json: { colors: colorsArr } }).eq('id', existingId);
+  } else {
+    const { data } = await sb.from('user_presets').insert({
+      user_id: currentUser.id, name: sysName, style_json: { colors: colorsArr }
+    }).select().single();
+    if (data) {
+      if (type === 'text') textPaletteRowId = data.id;
+      else highlightPaletteRowId = data.id;
+    }
+  }
+  setSyncStatus('', 'Sincronizado');
+}
+
+// Botão para remover destaque do marca-texto
+document.getElementById('remove-highlight-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  restoreSavedSelection();
+  applyFormatting(el => {
+    el.style.backgroundColor = 'transparent';
+    el.querySelectorAll('*').forEach(child => child.style.backgroundColor = 'transparent');
+  });
+  colorPalettePopover.style.display = 'none';
+});
+
+document.getElementById('text-color-menu-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('text', e.currentTarget);
+});
+document.getElementById('highlight-color-menu-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('highlight', e.currentTarget);
+});
+document.getElementById('ft-text-color-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('text', e.currentTarget);
+});
+document.getElementById('ft-highlight-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('highlight', e.currentTarget);
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#color-palette-popover') && !e.target.closest('.icon-only-color-btn')) {
+    colorPalettePopover.style.display = 'none';
+  }
+});
+
+/* ==========================================================================
+   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, TAMANHO DA FONTE E ESPAÇAMENTO
+   ========================================================================== */
+function saveCurrentSelection() {
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
+    savedSelectionRange = sel.getRangeAt(0).cloneRange();
+  }
+}
+
+function restoreSavedSelection() {
+  if (!savedSelectionRange) return;
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(savedSelectionRange);
+}
+
 function pushUndoState() {
   const html = editorCanvas.innerHTML;
   if (undoStack.length === 0 || undoStack[undoStack.length - 1] !== html) {
@@ -701,10 +858,78 @@ function applyFormatting(callback) {
       const newRange = document.createRange();
       newRange.selectNodeContents(span);
       sel.addRange(newRange);
+      savedSelectionRange = newRange.cloneRange();
     }
   }
   scheduleAutoSave();
 }
+
+// Função dedicada de tamanho de fonte que corrige o espaçamento vertical (line-height) ao diminuir
+function applyFontSizeChange(newSizePx) {
+  const size = Math.max(5, Math.min(120, parseInt(newSizePx, 10) || 15));
+  document.getElementById('font-size-input').value = size;
+  document.getElementById('ft-font-size-input').value = size;
+
+  restoreSavedSelection();
+
+  applyFormatting(el => {
+    el.style.fontSize = size + 'px';
+    el.style.lineHeight = '1.35';
+    // Limpa tamanhos antigos de filhos internos para não manter altura de linha fantasma
+    el.querySelectorAll('*').forEach(child => {
+      if (child.style.fontSize) child.style.fontSize = size + 'px';
+      child.style.lineHeight = '1.35';
+    });
+
+    // Ajusta o line-height do bloco pai caso todo o conteúdo dele tenha sido reduzido
+    const parentBlock = getClosestBlock(el);
+    if (parentBlock && parentBlock !== editorCanvas) {
+      parentBlock.style.lineHeight = '1.35';
+    }
+  });
+}
+
+// Controles de tamanho na barra superior
+const fontSizeInput = document.getElementById('font-size-input');
+fontSizeInput.addEventListener('mousedown', saveCurrentSelection);
+fontSizeInput.addEventListener('change', () => applyFontSizeChange(fontSizeInput.value));
+fontSizeInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    applyFontSizeChange(fontSizeInput.value);
+  }
+});
+
+document.getElementById('font-dec-btn').addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('font-dec-btn').addEventListener('click', () => {
+  applyFontSizeChange((parseInt(fontSizeInput.value, 10) || 15) - 1);
+});
+
+document.getElementById('font-inc-btn').addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('font-inc-btn').addEventListener('click', () => {
+  applyFontSizeChange((parseInt(fontSizeInput.value, 10) || 15) + 1);
+});
+
+// Controles de tamanho no Menu Flutuante
+const ftFontSizeInput = document.getElementById('ft-font-size-input');
+ftFontSizeInput.addEventListener('mousedown', saveCurrentSelection);
+ftFontSizeInput.addEventListener('change', () => applyFontSizeChange(ftFontSizeInput.value));
+ftFontSizeInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    applyFontSizeChange(ftFontSizeInput.value);
+  }
+});
+
+document.getElementById('ft-font-dec-btn').addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('ft-font-dec-btn').addEventListener('click', () => {
+  applyFontSizeChange((parseInt(ftFontSizeInput.value, 10) || 15) - 1);
+});
+
+document.getElementById('ft-font-inc-btn').addEventListener('mousedown', saveCurrentSelection);
+document.getElementById('ft-font-inc-btn').addEventListener('click', () => {
+  applyFontSizeChange((parseInt(ftFontSizeInput.value, 10) || 15) + 1);
+});
 
 document.querySelectorAll('[data-cmd]').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -729,21 +954,6 @@ document.getElementById('font-family-select').addEventListener('change', (e) => 
   applyFormatting(el => el.style.fontFamily = e.target.value);
 });
 
-const fontSizeInput = document.getElementById('font-size-input');
-fontSizeInput.addEventListener('change', () => {
-  const size = Math.max(6, Math.min(120, parseInt(fontSizeInput.value, 10) || 15));
-  fontSizeInput.value = size;
-  applyFormatting(el => el.style.fontSize = size + 'px');
-});
-document.getElementById('font-dec-btn').addEventListener('click', () => {
-  fontSizeInput.value = Math.max(6, (parseInt(fontSizeInput.value, 10) || 15) - 1);
-  fontSizeInput.dispatchEvent(new Event('change'));
-});
-document.getElementById('font-inc-btn').addEventListener('click', () => {
-  fontSizeInput.value = Math.min(120, (parseInt(fontSizeInput.value, 10) || 15) + 1);
-  fontSizeInput.dispatchEvent(new Event('change'));
-});
-
 function toggleTextCase() {
   applyFormatting(el => {
     const current = el.textContent;
@@ -754,11 +964,6 @@ function toggleTextCase() {
 document.getElementById('case-toggle-btn').addEventListener('click', toggleTextCase);
 document.getElementById('ft-case-btn').addEventListener('click', toggleTextCase);
 
-document.getElementById('text-color-picker').addEventListener('input', (e) => applyFormatting(el => el.style.color = e.target.value));
-document.getElementById('highlight-color-picker').addEventListener('input', (e) => applyFormatting(el => el.style.backgroundColor = e.target.value));
-document.getElementById('ft-color-picker').addEventListener('input', (e) => applyFormatting(el => el.style.color = e.target.value));
-document.getElementById('ft-bg-picker').addEventListener('input', (e) => applyFormatting(el => el.style.backgroundColor = e.target.value));
-
 const formatPainterBtn = document.getElementById('format-painter-btn');
 formatPainterBtn.addEventListener('click', () => {
   const sel = window.getSelection();
@@ -768,6 +973,7 @@ formatPainterBtn.addEventListener('click', () => {
   copiedFormat = {
     fontFamily: cs.fontFamily,
     fontSize: cs.fontSize,
+    lineHeight: cs.lineHeight,
     fontWeight: cs.fontWeight,
     fontStyle: cs.fontStyle,
     textDecoration: cs.textDecorationLine,
@@ -820,6 +1026,7 @@ document.getElementById('preset-styles-select').addEventListener('change', (e) =
   applyFormatting(el => {
     el.style.fontFamily = p.font;
     el.style.fontSize = p.size + 'px';
+    el.style.lineHeight = '1.35';
     el.style.fontWeight = p.bold ? 'bold' : 'normal';
     el.style.fontStyle = p.italic ? 'italic' : 'normal';
     el.style.color = p.color;
@@ -828,6 +1035,19 @@ document.getElementById('preset-styles-select').addEventListener('change', (e) =
 });
 
 editorCanvas.addEventListener('mouseup', (e) => {
+  saveCurrentSelection();
+
+  // Sincroniza o indicador numérico do tamanho da fonte com o trecho selecionado
+  const sel = window.getSelection();
+  if (sel && sel.anchorNode) {
+    const node = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+    const currentSize = parseInt(window.getComputedStyle(node).fontSize, 10);
+    if (!isNaN(currentSize)) {
+      fontSizeInput.value = currentSize;
+      ftFontSizeInput.value = currentSize;
+    }
+  }
+
   if (copiedFormat) {
     applyFormatting(el => Object.assign(el.style, copiedFormat));
     copiedFormat = null;
@@ -836,7 +1056,6 @@ editorCanvas.addEventListener('mouseup', (e) => {
   }
 
   if (e.ctrlKey || e.metaKey) {
-    const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
       const range = sel.getRangeAt(0);
       const span = document.createElement('span');
@@ -949,7 +1168,7 @@ document.getElementById('list-symbol-select').addEventListener('change', (e) => 
   bullet.className = 'list-bullet-marker';
   bullet.contentEditable = 'false';
   bullet.textContent = sym === '1.' ? '1.' : sym;
-  bullet.style.color = '#2563eb';
+  bullet.style.color = '#1976d2';
   bullet.style.fontSize = '15px';
 
   li.appendChild(bullet);
@@ -1258,11 +1477,11 @@ function updateFloatingTextMenu() {
       : sel.getRangeAt(0).getBoundingClientRect();
 
     if (menu.style.display !== 'flex') {
-      menu.style.top = Math.max(52, rect.top - 44) + 'px';
+      menu.style.top = Math.max(52, rect.top - 46) + 'px';
       menu.style.left = Math.max(16, rect.left) + 'px';
     }
     menu.style.display = 'flex';
-  } else {
+  } else if (!document.activeElement.closest('#floating-text-menu')) {
     menu.style.display = 'none';
   }
 }
@@ -1297,7 +1516,7 @@ function rebindDynamicElements() {
       bulletPopover.style.display = 'flex';
       bulletPopover.style.top = (rect.bottom + 4) + 'px';
       bulletPopover.style.left = rect.left + 'px';
-      document.getElementById('bullet-color-input').value = rgbToHex(bullet.style.color || '#2563eb');
+      document.getElementById('bullet-color-input').value = rgbToHex(bullet.style.color || '#1976d2');
       document.getElementById('bullet-size-input').value = parseInt(bullet.style.fontSize || '15', 10);
     };
   });
