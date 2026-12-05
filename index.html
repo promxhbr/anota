@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Caderno Digital - Supabase Sync</title>
+
+  <!-- SDK Oficial Supabase JS v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Fontes -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;600&family=Montserrat:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <!-- Estilos separados -->
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+  <!-- ================= TELA DE AUTENTICAÇÃO ================= -->
+  <div id="login-screen">
+    <form class="login-card" id="login-form">
+      <h2>Caderno Digital</h2>
+      <p class="login-subtitle">Entre com sua conta Supabase para sincronizar</p>
+      <input type="email" id="login-email" placeholder="Seu e-mail" required>
+      <input type="password" id="login-password" placeholder="Sua senha" required>
+      <button type="submit" id="login-submit-btn">Entrar</button>
+      <div id="login-error" class="login-error-msg"></div>
+    </form>
+  </div>
+
+  <!-- ================= BARRA DE FERRAMENTAS ================= -->
+  <div id="top-toolbar">
+    <div class="toolbar-group">
+      <button class="tb-btn" id="toggle-sidebar-btn" title="Mostrar/Ocultar Cadernos">☰</button>
+    </div>
+
+    <!-- Fonte e Tamanho -->
+    <div class="toolbar-group">
+      <select class="tb-select" id="font-family-select" title="Fonte">
+        <option value="Aptos, Inter, sans-serif" selected>Aptos (Padrão)</option>
+        <option value="Inter, sans-serif">Inter</option>
+        <option value="Roboto, sans-serif">Roboto</option>
+        <option value="Montserrat, sans-serif">Montserrat</option>
+        <option value="Lora, serif">Lora (Serifa)</option>
+        <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+        <option value="Arial, sans-serif">Arial</option>
+        <option value="'Times New Roman', serif">Times New Roman</option>
+      </select>
+
+      <button class="tb-btn" id="font-dec-btn" title="Diminuir Fonte">A-</button>
+      <input type="number" class="tb-input tb-size-input" id="font-size-input" value="15" min="6" max="120" title="Tamanho da Fonte (px)">
+      <button class="tb-btn" id="font-inc-btn" title="Aumentar Fonte">A+</button>
+    </div>
+
+    <!-- Formatação Básica -->
+    <div class="toolbar-group">
+      <button class="tb-btn" data-cmd="bold" title="Negrito (Ctrl+B)"><b>N</b></button>
+      <button class="tb-btn" data-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
+      <button class="tb-btn" data-cmd="underline" title="Sublinhado (Ctrl+U)"><u>S</u></button>
+      <button class="tb-btn" id="case-toggle-btn" title="Caixa Alta / Caixa Simples">Aa</button>
+      <button class="tb-btn" id="format-painter-btn" title="Copiar Formatação (Pincel)">🖌️</button>
+    </div>
+
+    <!-- Cores -->
+    <div class="toolbar-group">
+      <div class="color-picker-wrap" title="Cor do Texto">
+        <span class="color-label-a">A</span>
+        <input type="color" id="text-color-picker" value="#0f172a">
+      </div>
+      <div class="color-picker-wrap" title="Marca-Texto">
+        <span class="color-label-hl">ab</span>
+        <input type="color" id="highlight-color-picker" value="#fef08a">
+      </div>
+    </div>
+
+    <!-- Estilos Pré-Definidos -->
+    <div class="toolbar-group">
+      <select class="tb-select" id="preset-styles-select" title="Formatações Pré-Definidas">
+        <option value="">Estilos Salvos...</option>
+      </select>
+      <button class="tb-btn" id="save-preset-btn" title="Salvar formatação atual como pré-definida">💾+ Estilo</button>
+    </div>
+
+    <!-- Bloco de Marcação / Destaque -->
+    <div class="toolbar-group">
+      <select class="tb-select" id="callout-preset-select" title="Cor da Marcação">
+        <option value="#eff6ff|#2563eb">Destaque Azul</option>
+        <option value="#fefce8|#eab308">Destaque Amarelo</option>
+        <option value="#f0fdf4|#16a34a">Destaque Verde</option>
+        <option value="#fef2f2|#dc2626">Destaque Vermelho</option>
+        <option value="#faf5ff|#9333ea">Destaque Roxo</option>
+      </select>
+      <input type="color" id="callout-custom-color" value="#eff6ff" title="Cor Personalizada do Destaque" class="inline-color-btn">
+      <button class="tb-btn" id="insert-callout-btn" title="Inserir Caixa de Marcação Redimensionável">🔖 Marcar</button>
+    </div>
+
+    <!-- Alinhamento e Recuo -->
+    <div class="toolbar-group">
+      <button class="tb-btn" data-align="left" title="Alinhar à Esquerda">⫷</button>
+      <button class="tb-btn" data-align="center" title="Centralizar">☰</button>
+      <button class="tb-btn" data-align="right" title="Alinhar à Direita">⫸</button>
+      <button class="tb-btn" data-align="justify" title="Justificar Texto">≣</button>
+      <button class="tb-btn" id="outdent-btn" title="Diminuir Recuo (Shift+Tab)">⇤</button>
+      <button class="tb-btn" id="indent-btn" title="Aumentar Recuo (Tab)">⇥</button>
+    </div>
+
+    <!-- Listas e Tabelas -->
+    <div class="toolbar-group">
+      <select class="tb-select" id="list-symbol-select" title="Inserir Lista">
+        <option value="">Lista...</option>
+        <option value="•">• Bolinha</option>
+        <option value="◦">◦ Círculo</option>
+        <option value="▪">▪ Quadrado</option>
+        <option value="➤">➤ Seta</option>
+        <option value="✔">✔ Check</option>
+        <option value="★">★ Estrela</option>
+        <option value="1.">1. Numérica</option>
+      </select>
+      <button class="tb-btn" id="insert-table-btn" title="Inserir Tabela">⊞ Tabela</button>
+    </div>
+
+    <!-- Desfazer & Sincronização -->
+    <div class="toolbar-group">
+      <button class="tb-btn" id="undo-btn" title="Desfazer (Ctrl+Z)">↩</button>
+      <span id="sync-badge">Sincronizado</span>
+      <button class="tb-btn" id="logout-btn" title="Sair da conta">Sair</button>
+    </div>
+  </div>
+
+  <!-- ================= ÁREA PRINCIPAL ================= -->
+  <div id="workspace">
+    <aside id="sidebar">
+      <div class="sidebar-columns">
+        <div class="nav-col nav-col-notebooks">
+          <div class="nav-header">
+            <span>Cadernos</span>
+            <button class="add-mini-btn" id="add-notebook-btn" title="Novo Caderno">+</button>
+          </div>
+          <ul class="tree-list" id="notebooks-list"></ul>
+
+          <div class="nav-header nav-header-sep">
+            <span>Seções</span>
+            <button class="add-mini-btn" id="add-section-btn" title="Nova Seção">+</button>
+          </div>
+          <ul class="tree-list" id="sections-list"></ul>
+        </div>
+
+        <div class="nav-col nav-col-pages">
+          <div class="nav-header">
+            <span>Páginas</span>
+            <button class="add-mini-btn" id="add-page-btn" title="Nova Página">+</button>
+          </div>
+          <ul class="tree-list" id="pages-list"></ul>
+        </div>
+      </div>
+    </aside>
+
+    <main id="editor-container">
+      <div id="page-header-area">
+        <input type="text" id="page-title-input" placeholder="Título da Página...">
+      </div>
+      <div id="editor-canvas" contenteditable="true" spellcheck="true"></div>
+    </main>
+  </div>
+
+  <!-- ================= MINI MENUS FLUTUANTES ================= -->
+  <div id="floating-text-menu" class="floating-menu">
+    <span class="drag-handle" id="floating-text-drag" title="Arrastar menu">⋮⋮</span>
+    <button class="tb-btn" data-cmd="bold"><b>N</b></button>
+    <button class="tb-btn" data-cmd="italic"><i>I</i></button>
+    <button class="tb-btn" data-cmd="underline"><u>S</u></button>
+    <button class="tb-btn" id="ft-case-btn">Aa</button>
+    <input type="color" id="ft-color-picker" value="#0f172a" title="Cor do Texto" class="mini-color-input">
+    <input type="color" id="ft-bg-picker" value="#fef08a" title="Marca-Texto" class="mini-color-input">
+    <button class="tb-btn" id="ft-callout-btn" title="Destacar Seleção">🔖</button>
+  </div>
+
+  <div id="floating-table-menu" class="floating-menu">
+    <span class="drag-handle" id="floating-table-drag" title="Arrastar menu">⋮⋮</span>
+    <button class="tb-btn" id="tbl-add-row-below">+ Linha</button>
+    <button class="tb-btn" id="tbl-del-row">- Linha</button>
+    <button class="tb-btn" id="tbl-add-col-right">+ Coluna</button>
+    <button class="tb-btn" id="tbl-del-col">- Coluna</button>
+    <label class="tbl-bg-label">
+      Fundo: <input type="color" id="tbl-cell-bg" value="#ffffff" class="mini-color-input">
+    </label>
+    <button class="tb-btn btn-danger" id="tbl-del-table">🗑️</button>
+  </div>
+
+  <div id="bullet-editor-popover">
+    <div class="popover-header">
+      <span>Editar Símbolo</span>
+      <span id="close-bullet-popover" class="close-popover">✕</span>
+    </div>
+    <div class="popover-symbols">
+      <button class="tb-btn bullet-sym-opt" data-sym="•">•</button>
+      <button class="tb-btn bullet-sym-opt" data-sym="◦">◦</button>
+      <button class="tb-btn bullet-sym-opt" data-sym="▪">▪</button>
+      <button class="tb-btn bullet-sym-opt" data-sym="➤">➤</button>
+      <button class="tb-btn bullet-sym-opt" data-sym="✔">✔</button>
+      <button class="tb-btn bullet-sym-opt" data-sym="★">★</button>
+    </div>
+    <div class="popover-controls">
+      <label>Cor: <input type="color" id="bullet-color-input" value="#2563eb"></label>
+      <label>Tam: <input type="number" id="bullet-size-input" value="16" min="8" max="48" class="bullet-size-field"></label>
+    </div>
+  </div>
+
+  <!-- Lógica separada -->
+  <script src="./app.js"></script>
+</body>
+</html>
