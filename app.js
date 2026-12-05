@@ -365,10 +365,11 @@ function openEditModal(type, id) {
     itemModalTitle.textContent = 'Editar Seção';
     itemModalNameInput.value = sec.name;
     itemModalColorGroup.style.display = 'none';
-  } else if (type === 'page') {
+  } } else if (type === 'page') {
     const pg = pages.find(p => p.id === id);
     if (!pg) return;
-    itemModalTitle.textContent = pg.is_subpage ? 'Editar Subpágina' : 'Editar Página';
+    const lvl = getPageSublevel(pg);
+    itemModalTitle.textContent = lvl === 2 ? 'Editar Subpágina (Nível 2)' : (lvl === 1 ? 'Editar Subpágina' : 'Editar Página');
     itemModalNameInput.value = pg.title;
     itemModalColorGroup.style.display = 'none';
   }
