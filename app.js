@@ -10,14 +10,17 @@ let notebooks = [];
 let sections = [];
 let pages = [];
 let presets = [];
+let calloutPresets = [];
 
 let activeNotebookId = null;
 let expandedNotebookIds = new Set();
 let activeSectionId = null;
 let activePageId = null;
 
-// Controle do Modal Centralizado
+// Controle dos Modais
 let modalState = null;
+let editingStyleId = null;
+let editingCalloutId = null;
 
 // Paletas de 6 cores persistentes no Supabase (user_presets)
 const DEFAULT_TEXT_COLORS = ['#1c1b1f', '#d32f2f', '#1976d2', '#2e7d32', '#ed6c02', '#7b1fa2'];
@@ -26,7 +29,7 @@ let textColorPalette = [...DEFAULT_TEXT_COLORS];
 let highlightColorPalette = [...DEFAULT_HIGHLIGHT_COLORS];
 let textPaletteRowId = null;
 let highlightPaletteRowId = null;
-let activePaletteType = null; // 'text' | 'highlight'
+let activePaletteType = null;
 let isEditingPalette = false;
 let editingSwatchIndex = null;
 
@@ -40,7 +43,10 @@ let activeTable = null;
 let activeCell = null;
 let selectedCells = new Set();
 let isDraggingCells = false;
+
+// Controle de Marcadores de Lista
 let activeBulletEl = null;
+let selectedBullets = [];
 
 const syncBadge = document.getElementById('sync-badge');
 const editorCanvas = document.getElementById('editor-canvas');
@@ -118,7 +124,25 @@ async function loadAllFromSupabase() {
     highlightPaletteRowId = hlPalRow.id;
   }
 
-  presets = allPresets.filter(p => !p.name.startsWith('__SYS_'));
+  presets = allPresets.filter(p => !p.name.startsWith('__SYS_') && !p.name.startsWith('__CALLOUT__'));
+  calloutPresets = allPresets.filter(p => p.name.startsWith('__CALLOUT__'));
+
+  // Cria destaques padrão iniciais caso o usuário ainda não tenha nenhum
+  if (calloutPresets.length === 0 && currentUser) {
+    const defaults = [
+      { label: 'Destaque Azul', color: '#e3f2fd', showTitle: false },
+      { label: 'Atenção', color: '#fef9c3', showTitle: true },
+      { label: 'Importante', color: '#fee2e2', showTitle: true }
+    ];
+    for (const d of defaults) {
+      const { data } = await sb.from('user_presets').insert({
+        user_id: currentUser.id,
+        name: '__CALLOUT__' + d.label,
+        style_json: { color: d.color, showTitle: d.showTitle }
+      }).select().single();
+      if (data) calloutPresets.push(data);
+    }
+  }
 
   activeNotebookId = notebooks[0]?.id || null;
   if (activeNotebookId) expandedNotebookIds.add(activeNotebookId);
@@ -128,7 +152,8 @@ async function loadAllFromSupabase() {
   const firstPage = pages.find(p => p.section_id === activeSectionId);
   activePageId = firstPage?.id || null;
 
-  renderPresetsSelect();
+  renderStylesList();
+  renderCalloutsList();
   renderAllNav();
   setSyncStatus('', 'Sincronizado');
 }
@@ -142,6 +167,7 @@ async function saveCurrentPageToSupabase() {
   const clone = editorCanvas.cloneNode(true);
   clone.querySelectorAll('.ctrl-multi-selected').forEach(el => el.classList.remove('ctrl-multi-selected'));
   clone.querySelectorAll('.cell-selected').forEach(el => el.classList.remove('cell-selected'));
+  clone.querySelectorAll('.bullet-selected').forEach(el => el.classList.remove('bullet-selected'));
   clone.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
   page.content = clone.innerHTML;
 
@@ -159,7 +185,7 @@ async function saveCurrentPageToSupabase() {
 }
 
 /* ==========================================================================
-   MODAL CENTRALIZADO: CRIAR CADERNO (EM BRANCO) E EDITAR / EXCLUIR ITENS
+   MODAL CENTRALIZADO: CRIAR CADERNO E EDITAR / EXCLUIR ITENS
    ========================================================================== */
 const itemModal = document.getElementById('item-modal');
 const itemModalTitle = document.getElementById('item-modal-title');
@@ -369,7 +395,7 @@ document.getElementById('confirm-del-ok-btn')?.addEventListener('click', async (
 });
 
 /* ==========================================================================
-   ÁRVORE DE CADERNOS (SEM BOLINHA) + SEÇÕES EXPANSÍVEIS ABAIXO
+   ÁRVORE DE CADERNOS + SEÇÕES EXPANSÍVEIS
    ========================================================================== */
 function renderAllNav() {
   renderNotebooksTree();
@@ -405,7 +431,6 @@ function renderNotebooksTree() {
 
     nbRow.addEventListener('click', (e) => {
       if (e.target.closest('.item-actions')) return;
-
       if (expandedNotebookIds.has(nb.id) && activeNotebookId === nb.id) {
         expandedNotebookIds.delete(nb.id);
       } else {
@@ -469,7 +494,6 @@ function renderNotebooksTree() {
           const isSecActive = sec.id === activeSectionId;
           secLi.className = 'tree-item section-row' + (isSecActive ? ' active' : '');
           secLi.draggable = true;
-
           if (isSecActive) secLi.style.borderColor = nbColor;
 
           secLi.innerHTML = `
@@ -507,7 +531,6 @@ function renderNotebooksTree() {
           secUl.appendChild(secLi);
         });
       }
-
       groupLi.appendChild(secUl);
     }
 
@@ -654,7 +677,7 @@ document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   PALETA DE 6 CORES (TEXTO E MARCA-TEXTO) COM EDIÇÃO E PERSISTÊNCIA SUPABASE
+   PALETA DE 6 CORES (TEXTO E MARCA-TEXTO)
    ========================================================================== */
 const colorPalettePopover = document.getElementById('color-palette-popover');
 const palettePopoverTitle = document.getElementById('palette-popover-title');
@@ -663,34 +686,38 @@ const paletteActionsRow = document.getElementById('palette-actions-row');
 const paletteEditHint = document.getElementById('palette-edit-hint');
 const hiddenPaletteColorInput = document.getElementById('hidden-palette-color-input');
 
+function closeAllPopovers() {
+  document.querySelectorAll('.custom-popover').forEach(p => p.style.display = 'none');
+}
+
+function positionPopoverBelow(popoverEl, anchorBtn) {
+  closeAllPopovers();
+  const rect = anchorBtn.getBoundingClientRect();
+  popoverEl.style.display = 'flex';
+  popoverEl.style.top = (rect.bottom + 6) + 'px';
+  popoverEl.style.left = Math.min(window.innerWidth - 250, Math.max(10, rect.left)) + 'px';
+}
+
 function openColorPalettePopover(type, anchorBtn) {
-  if (!colorPalettePopover) return;
   saveCurrentSelection();
   activePaletteType = type;
   isEditingPalette = false;
-  if (paletteEditHint) paletteEditHint.style.display = 'none';
-  const editBtn = document.getElementById('toggle-edit-palette-btn');
-  if (editBtn) editBtn.textContent = '✎ Editar';
+  paletteEditHint.style.display = 'none';
+  document.getElementById('toggle-edit-palette-btn').textContent = '✎ Editar';
 
   if (type === 'text') {
-    if (palettePopoverTitle) palettePopoverTitle.textContent = 'Cor do Texto';
-    if (paletteActionsRow) paletteActionsRow.style.display = 'none';
+    palettePopoverTitle.textContent = 'Cor do Texto';
+    paletteActionsRow.style.display = 'none';
   } else {
-    if (palettePopoverTitle) palettePopoverTitle.textContent = 'Marca-Texto';
-    if (paletteActionsRow) paletteActionsRow.style.display = 'block';
+    palettePopoverTitle.textContent = 'Marca-Texto';
+    paletteActionsRow.style.display = 'block';
   }
 
   renderPaletteSwatches();
-
-  const rect = anchorBtn.getBoundingClientRect();
-  colorPalettePopover.style.zIndex = '9999';
-  colorPalettePopover.style.display = 'flex';
-  colorPalettePopover.style.top = (rect.bottom + 6) + 'px';
-  colorPalettePopover.style.left = Math.min(window.innerWidth - 230, Math.max(10, rect.left)) + 'px';
+  positionPopoverBelow(colorPalettePopover, anchorBtn);
 }
 
 function renderPaletteSwatches() {
-  if (!paletteSwatchesGrid) return;
   paletteSwatchesGrid.innerHTML = '';
   const colors = activePaletteType === 'text' ? textColorPalette : highlightColorPalette;
 
@@ -706,23 +733,17 @@ function renderPaletteSwatches() {
       e.stopPropagation();
       if (isEditingPalette) {
         editingSwatchIndex = idx;
-        if (hiddenPaletteColorInput) {
-          hiddenPaletteColorInput.value = hex;
-          hiddenPaletteColorInput.click();
-        }
+        hiddenPaletteColorInput.value = hex;
+        hiddenPaletteColorInput.click();
       } else {
         restoreSavedSelection();
         if (activePaletteType === 'text') {
-          const ind1 = document.getElementById('text-color-indicator');
-          const ind2 = document.getElementById('ft-text-color-indicator');
-          if (ind1) ind1.style.borderBottomColor = hex;
-          if (ind2) ind2.style.borderBottomColor = hex;
+          document.getElementById('text-color-indicator').style.borderBottomColor = hex;
+          document.getElementById('ft-text-color-indicator').style.borderBottomColor = hex;
           applyFormatting(el => el.style.color = hex);
         } else {
-          const bar1 = document.getElementById('highlight-bar-indicator');
-          const bar2 = document.getElementById('ft-highlight-bar-indicator');
-          if (bar1) bar1.setAttribute('fill', hex);
-          if (bar2) bar2.setAttribute('fill', hex);
+          document.getElementById('highlight-bar-indicator').setAttribute('fill', hex);
+          document.getElementById('ft-highlight-bar-indicator').setAttribute('fill', hex);
           applyFormatting(el => el.style.backgroundColor = hex);
         }
         colorPalettePopover.style.display = 'none';
@@ -736,7 +757,7 @@ function renderPaletteSwatches() {
 document.getElementById('toggle-edit-palette-btn')?.addEventListener('click', (e) => {
   e.stopPropagation();
   isEditingPalette = !isEditingPalette;
-  if (paletteEditHint) paletteEditHint.style.display = isEditingPalette ? 'block' : 'none';
+  paletteEditHint.style.display = isEditingPalette ? 'block' : 'none';
   e.target.textContent = isEditingPalette ? '✔ Concluir' : '✎ Editar';
   renderPaletteSwatches();
 });
@@ -744,12 +765,8 @@ document.getElementById('toggle-edit-palette-btn')?.addEventListener('click', (e
 hiddenPaletteColorInput?.addEventListener('input', async (e) => {
   if (editingSwatchIndex === null || !activePaletteType) return;
   const newColor = e.target.value;
-
-  if (activePaletteType === 'text') {
-    textColorPalette[editingSwatchIndex] = newColor;
-  } else {
-    highlightColorPalette[editingSwatchIndex] = newColor;
-  }
+  if (activePaletteType === 'text') textColorPalette[editingSwatchIndex] = newColor;
+  else highlightColorPalette[editingSwatchIndex] = newColor;
   renderPaletteSwatches();
   await persistColorPaletteToSupabase(activePaletteType);
 });
@@ -775,19 +792,22 @@ async function persistColorPaletteToSupabase(type) {
 }
 
 // Botão para remover destaque do marca-texto
-const removeHlBtn = document.getElementById('remove-highlight-btn');
-if (removeHlBtn) {
-  removeHlBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-  });
+document.getElementById('remove-highlight-btn')?.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+});
 
-  removeHlBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    restoreSavedSelection();
-    pushUndoState();
+document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  restoreSavedSelection();
+  pushUndoState();
 
+  if (selectedCells.size > 0) {
+    selectedCells.forEach(cell => {
+      cell.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
+    });
+  } else {
     const sel = window.getSelection();
     const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
 
@@ -810,17 +830,15 @@ if (removeHlBtn) {
           container.style.backgroundColor = '';
         }
         container.querySelectorAll('*').forEach(el => {
-          if (sel.containsNode(el, true)) {
-            el.style.backgroundColor = '';
-          }
+          if (sel.containsNode(el, true)) el.style.backgroundColor = '';
         });
       }
     }
+  }
 
-    if (colorPalettePopover) colorPalettePopover.style.display = 'none';
-    scheduleAutoSave();
-  });
-}
+  colorPalettePopover.style.display = 'none';
+  scheduleAutoSave();
+});
 
 ['text-color-menu-btn', 'ft-text-color-btn'].forEach(id => {
   document.getElementById(id)?.addEventListener('click', (e) => {
@@ -836,14 +854,446 @@ if (removeHlBtn) {
   });
 });
 
-document.addEventListener('click', (e) => {
-  if (colorPalettePopover && !e.target.closest('#color-palette-popover') && !e.target.closest('.icon-only-color-btn')) {
-    colorPalettePopover.style.display = 'none';
+/* ==========================================================================
+   BOTÃO ÚNICO DE ESTILOS: LISTAR, APLICAR, CRIAR (+), EDITAR E EXCLUIR (X)
+   ========================================================================== */
+const stylesPopover = document.getElementById('styles-popover');
+const stylesPopoverList = document.getElementById('styles-popover-list');
+const styleEditorModal = document.getElementById('style-editor-modal');
+
+document.getElementById('styles-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  saveCurrentSelection();
+  renderStylesList();
+  positionPopoverBelow(stylesPopover, e.currentTarget);
+});
+
+function renderStylesList() {
+  stylesPopoverList.innerHTML = '';
+  if (presets.length === 0) {
+    stylesPopoverList.innerHTML = '<div class="empty-popover-msg">Nenhum estilo criado. Clique em + acima.</div>';
+    return;
   }
+
+  presets.forEach(p => {
+    const s = p.style_json || {};
+    const row = document.createElement('div');
+    row.className = 'popover-item-row';
+
+    const preview = document.createElement('span');
+    preview.className = 'popover-item-preview';
+    preview.textContent = p.name;
+    preview.style.fontWeight = s.bold ? 'bold' : 'normal';
+    preview.style.fontStyle = s.italic ? 'italic' : 'normal';
+    preview.style.textDecoration = s.underline ? 'underline' : 'none';
+    preview.style.color = s.color || '#1c1b1f';
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+    actions.style.opacity = '1';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'mini-icon-btn';
+    editBtn.title = 'Editar Estilo';
+    editBtn.textContent = '✎';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openStyleModal(p);
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-delete-x';
+    delBtn.title = 'Excluir Estilo';
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await sb.from('user_presets').delete().eq('id', p.id);
+      presets = presets.filter(item => item.id !== p.id);
+      renderStylesList();
+    });
+
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+    row.appendChild(preview);
+    row.appendChild(actions);
+
+    row.addEventListener('click', () => {
+      restoreSavedSelection();
+      applyFormatting(el => {
+        if (s.size) {
+          el.style.fontSize = s.size + 'px';
+          el.style.lineHeight = '1.35';
+        }
+        el.style.fontWeight = s.bold ? 'bold' : 'normal';
+        el.style.fontStyle = s.italic ? 'italic' : 'normal';
+        el.style.textDecoration = s.underline ? 'underline' : 'none';
+        if (s.color) el.style.color = s.color;
+      });
+      stylesPopover.style.display = 'none';
+    });
+
+    stylesPopoverList.appendChild(row);
+  });
+}
+
+function openStyleModal(presetToEdit = null) {
+  stylesPopover.style.display = 'none';
+  editingStyleId = presetToEdit ? presetToEdit.id : null;
+  document.getElementById('style-modal-title').textContent = presetToEdit ? 'Editar Estilo' : 'Novo Estilo';
+
+  const s = presetToEdit?.style_json || {};
+  document.getElementById('style-name-input').value = presetToEdit ? presetToEdit.name : '';
+  document.getElementById('style-opt-bold').classList.toggle('active', !!s.bold);
+  document.getElementById('style-opt-italic').classList.toggle('active', !!s.italic);
+  document.getElementById('style-opt-underline').classList.toggle('active', !!s.underline);
+  document.getElementById('style-opt-size').value = s.size || 15;
+  document.getElementById('style-opt-color').value = s.color || '#1c1b1f';
+
+  styleEditorModal.classList.add('open');
+  document.getElementById('style-name-input').focus();
+}
+
+document.getElementById('open-new-style-modal-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openStyleModal(null);
+});
+
+['style-opt-bold', 'style-opt-italic', 'style-opt-underline'].forEach(id => {
+  document.getElementById(id)?.addEventListener('click', (e) => {
+    e.currentTarget.classList.toggle('active');
+  });
+});
+
+document.getElementById('style-modal-cancel-btn')?.addEventListener('click', () => {
+  styleEditorModal.classList.remove('open');
+});
+
+document.getElementById('style-modal-save-btn')?.addEventListener('click', async () => {
+  const name = document.getElementById('style-name-input').value.trim();
+  if (!name) return;
+
+  const styleObj = {
+    bold: document.getElementById('style-opt-bold').classList.contains('active'),
+    italic: document.getElementById('style-opt-italic').classList.contains('active'),
+    underline: document.getElementById('style-opt-underline').classList.contains('active'),
+    size: parseInt(document.getElementById('style-opt-size').value, 10) || 15,
+    color: document.getElementById('style-opt-color').value
+  };
+
+  setSyncStatus('saving', 'Salvando estilo...');
+  if (editingStyleId) {
+    const { data } = await sb.from('user_presets')
+      .update({ name, style_json: styleObj })
+      .eq('id', editingStyleId)
+      .select().single();
+    if (data) {
+      const idx = presets.findIndex(p => p.id === editingStyleId);
+      if (idx !== -1) presets[idx] = data;
+    }
+  } else {
+    const { data } = await sb.from('user_presets')
+      .insert({ user_id: currentUser.id, name, style_json: styleObj })
+      .select().single();
+    if (data) presets.push(data);
+  }
+
+  setSyncStatus('', 'Sincronizado');
+  styleEditorModal.classList.remove('open');
+  renderStylesList();
 });
 
 /* ==========================================================================
-   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, TAMANHO DA FONTE E ESPAÇAMENTO
+   BOTÃO ÚNICO DE DESTAQUE: LISTAR, APLICAR, CRIAR (+), EDITAR E EXCLUIR (X)
+   ========================================================================== */
+const calloutsPopover = document.getElementById('callouts-popover');
+const calloutsPopoverList = document.getElementById('callouts-popover-list');
+const calloutEditorModal = document.getElementById('callout-editor-modal');
+
+document.getElementById('callouts-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  saveCurrentSelection();
+  renderCalloutsList();
+  positionPopoverBelow(calloutsPopover, e.currentTarget);
+});
+
+function darkenHexColor(hex, percent = 42) {
+  let clean = hex.replace('#', '');
+  if (clean.length === 3) clean = clean.split('').map(c => c + c).join('');
+  const num = parseInt(clean, 16);
+  const factor = 1 - (percent / 100);
+  const r = Math.max(0, Math.min(255, Math.round(((num >> 16) & 255) * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(((num >> 8) & 255) * factor)));
+  const b = Math.max(0, Math.min(255, Math.round((num & 255) * factor)));
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function renderCalloutsList() {
+  calloutsPopoverList.innerHTML = '';
+  if (calloutPresets.length === 0) {
+    calloutsPopoverList.innerHTML = '<div class="empty-popover-msg">Nenhum destaque criado. Clique em + acima.</div>';
+    return;
+  }
+
+  calloutPresets.forEach(item => {
+    const cleanName = item.name.replace(/^__CALLOUT__/, '');
+    const cfg = item.style_json || { color: '#e3f2fd', showTitle: false };
+
+    const row = document.createElement('div');
+    row.className = 'popover-item-row';
+
+    const preview = document.createElement('span');
+    preview.className = 'popover-item-preview';
+    preview.innerHTML = `<span class="callout-color-dot" style="background:${cfg.color}"></span><span>${escapeHtml(cleanName)}</span>`;
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+    actions.style.opacity = '1';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'mini-icon-btn';
+    editBtn.title = 'Editar Destaque';
+    editBtn.textContent = '✎';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openCalloutModal(item);
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-delete-x';
+    delBtn.title = 'Excluir Destaque';
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await sb.from('user_presets').delete().eq('id', item.id);
+      calloutPresets = calloutPresets.filter(c => c.id !== item.id);
+      renderCalloutsList();
+    });
+
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+    row.appendChild(preview);
+    row.appendChild(actions);
+
+    row.addEventListener('click', () => {
+      restoreSavedSelection();
+      insertCustomCalloutBox(cleanName, cfg.color, !!cfg.showTitle);
+      calloutsPopover.style.display = 'none';
+    });
+
+    calloutsPopoverList.appendChild(row);
+  });
+}
+
+function openCalloutModal(calloutToEdit = null) {
+  calloutsPopover.style.display = 'none';
+  editingCalloutId = calloutToEdit ? calloutToEdit.id : null;
+  document.getElementById('callout-modal-title').textContent = calloutToEdit ? 'Editar Destaque' : 'Novo Destaque';
+
+  const cfg = calloutToEdit?.style_json || { color: '#e3f2fd', showTitle: true };
+  document.getElementById('callout-name-input').value = calloutToEdit ? calloutToEdit.name.replace(/^__CALLOUT__/, '') : '';
+  document.getElementById('callout-opt-color').value = cfg.color || '#e3f2fd';
+  document.getElementById('callout-opt-show-title').checked = cfg.showTitle !== false;
+
+  calloutEditorModal.classList.add('open');
+  document.getElementById('callout-name-input').focus();
+}
+
+document.getElementById('open-new-callout-modal-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openCalloutModal(null);
+});
+
+document.getElementById('callout-modal-cancel-btn')?.addEventListener('click', () => {
+  calloutEditorModal.classList.remove('open');
+});
+
+document.getElementById('callout-modal-save-btn')?.addEventListener('click', async () => {
+  const label = document.getElementById('callout-name-input').value.trim();
+  if (!label) return;
+
+  const styleObj = {
+    color: document.getElementById('callout-opt-color').value,
+    showTitle: document.getElementById('callout-opt-show-title').checked
+  };
+  const dbName = '__CALLOUT__' + label;
+
+  setSyncStatus('saving', 'Salvando destaque...');
+  if (editingCalloutId) {
+    const { data } = await sb.from('user_presets')
+      .update({ name: dbName, style_json: styleObj })
+      .eq('id', editingCalloutId)
+      .select().single();
+    if (data) {
+      const idx = calloutPresets.findIndex(c => c.id === editingCalloutId);
+      if (idx !== -1) calloutPresets[idx] = data;
+    }
+  } else {
+    const { data } = await sb.from('user_presets')
+      .insert({ user_id: currentUser.id, name: dbName, style_json: styleObj })
+      .select().single();
+    if (data) calloutPresets.push(data);
+  }
+
+  setSyncStatus('', 'Sincronizado');
+  calloutEditorModal.classList.remove('open');
+  renderCalloutsList();
+});
+
+function insertCustomCalloutBox(label, bgColor, showTitle) {
+  pushUndoState();
+  const sel = window.getSelection();
+  let selectedText = 'Texto destacado...';
+  if (sel && sel.rangeCount > 0 && !sel.isCollapsed && editorCanvas.contains(sel.anchorNode)) {
+    selectedText = sel.toString();
+    sel.deleteFromDocument();
+  }
+
+  const darkerTone = darkenHexColor(bgColor, 45);
+  const box = document.createElement('div');
+  box.className = 'callout-box';
+  box.style.backgroundColor = bgColor;
+  box.style.borderLeftColor = darkerTone;
+
+  if (showTitle && label) {
+    const badge = document.createElement('span');
+    badge.className = 'callout-badge-title';
+    badge.style.color = darkerTone;
+    badge.textContent = label;
+    box.appendChild(badge);
+  }
+
+  const p = document.createElement('p');
+  p.style.margin = '0';
+  p.textContent = selectedText;
+  box.appendChild(p);
+
+  insertNodeAtCursor(box);
+  const afterP = document.createElement('p');
+  afterP.innerHTML = '<br>';
+  box.after(afterP);
+  scheduleAutoSave();
+}
+
+/* ==========================================================================
+   BOTÃO ÚNICO DE LISTA + SELEÇÃO EM LOTE DE MARCADORES + TAB PARÁGRAFO INTEIRO
+   ========================================================================== */
+const listPopover = document.getElementById('list-popover');
+
+document.getElementById('list-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  saveCurrentSelection();
+  positionPopoverBelow(listPopover, e.currentTarget);
+});
+
+document.getElementById('close-list-popover')?.addEventListener('click', () => {
+  listPopover.style.display = 'none';
+});
+
+document.querySelectorAll('.list-sym-choice').forEach(btn => {
+  btn.addEventListener('mousedown', (e) => e.preventDefault());
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const sym = btn.getAttribute('data-sym');
+    restoreSavedSelection();
+    convertSelectionToCustomList(sym);
+    listPopover.style.display = 'none';
+  });
+});
+
+function convertSelectionToCustomList(sym) {
+  pushUndoState();
+  const sel = window.getSelection();
+
+  const ul = document.createElement('ul');
+  ul.className = 'custom-list';
+
+  if (sel && sel.rangeCount > 0 && !sel.isCollapsed && editorCanvas.contains(sel.anchorNode)) {
+    const range = sel.getRangeAt(0);
+    const rawText = sel.toString();
+    const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+    range.deleteContents();
+
+    if (lines.length === 0) lines.push('Item da lista');
+    lines.forEach((lineText, idx) => {
+      const li = createListItemElement(sym === '1.' ? `${idx + 1}.` : sym, lineText);
+      ul.appendChild(li);
+    });
+    range.insertNode(ul);
+  } else {
+    const block = sel && sel.anchorNode ? getClosestBlock(sel.anchorNode) : null;
+    if (block && block !== editorCanvas && block.tagName !== 'LI') {
+      const text = block.textContent.trim() || 'Item da lista';
+      const li = createListItemElement(sym === '1.' ? '1.' : sym, text);
+      ul.appendChild(li);
+      block.replaceWith(ul);
+    } else {
+      const li = createListItemElement(sym === '1.' ? '1.' : sym, 'Item da lista');
+      ul.appendChild(li);
+      insertNodeAtCursor(ul);
+    }
+  }
+
+  rebindDynamicElements();
+  scheduleAutoSave();
+}
+
+function createListItemElement(symbolText, textContent) {
+  const li = document.createElement('li');
+  const bullet = document.createElement('span');
+  bullet.className = 'list-bullet-marker';
+  bullet.contentEditable = 'false';
+  bullet.textContent = symbolText;
+  bullet.style.color = '#1976d2';
+  bullet.style.fontSize = '15px';
+
+  li.appendChild(bullet);
+  li.appendChild(document.createTextNode(' ' + textContent));
+  return li;
+}
+
+function clearBulletSelections() {
+  editorCanvas.querySelectorAll('.bullet-selected').forEach(b => b.classList.remove('bullet-selected'));
+  selectedBullets = [];
+  activeBulletEl = null;
+}
+
+document.getElementById('close-bullet-popover')?.addEventListener('click', () => {
+  bulletPopover.style.display = 'none';
+  clearBulletSelections();
+});
+
+document.querySelectorAll('.bullet-sym-opt').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const targets = selectedBullets.length > 0 ? selectedBullets : (activeBulletEl ? [activeBulletEl] : []);
+    if (targets.length === 0) return;
+    pushUndoState();
+    const sym = btn.getAttribute('data-sym');
+    targets.forEach(b => b.textContent = sym);
+    scheduleAutoSave();
+  });
+});
+
+document.getElementById('bullet-color-input')?.addEventListener('input', (e) => {
+  const targets = selectedBullets.length > 0 ? selectedBullets : (activeBulletEl ? [activeBulletEl] : []);
+  if (targets.length === 0) return;
+  targets.forEach(b => b.style.color = e.target.value);
+  scheduleAutoSave();
+});
+
+document.getElementById('bullet-size-input')?.addEventListener('input', (e) => {
+  const targets = selectedBullets.length > 0 ? selectedBullets : (activeBulletEl ? [activeBulletEl] : []);
+  if (targets.length === 0) return;
+  const px = Math.max(8, Math.min(48, parseInt(e.target.value, 10) || 15)) + 'px';
+  targets.forEach(b => b.style.fontSize = px);
+  scheduleAutoSave();
+});
+
+/* ==========================================================================
+   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, CÉLULAS DE TABELA E RECUO
    ========================================================================== */
 function saveCurrentSelection() {
   const sel = window.getSelection();
@@ -876,8 +1326,21 @@ function performUndo() {
   }
 }
 
+// Aplica formatação tanto em seleção de texto quanto em uma ou mais células selecionadas da tabela
 function applyFormatting(callback) {
   pushUndoState();
+
+  if (selectedCells.size > 0) {
+    selectedCells.forEach(cell => {
+      callback(cell);
+      cell.querySelectorAll('*').forEach(child => {
+        if (!child.classList.contains('col-resizer')) callback(child);
+      });
+    });
+    scheduleAutoSave();
+    return;
+  }
+
   const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
   if (multiSpans.length > 0) {
     multiSpans.forEach(span => callback(span));
@@ -900,6 +1363,8 @@ function applyFormatting(callback) {
       newRange.selectNodeContents(span);
       sel.addRange(newRange);
       savedSelectionRange = newRange.cloneRange();
+    } else if (activeCell && activeTable && activeTable.contains(activeCell)) {
+      callback(activeCell);
     }
   }
   scheduleAutoSave();
@@ -910,14 +1375,16 @@ function applyFontSizeChange(newSizePx) {
   document.getElementById('font-size-input').value = size;
   document.getElementById('ft-font-size-input').value = size;
 
-  restoreSavedSelection();
+  if (selectedCells.size === 0) restoreSavedSelection();
 
   applyFormatting(el => {
     el.style.fontSize = size + 'px';
     el.style.lineHeight = '1.35';
     el.querySelectorAll('*').forEach(child => {
-      if (child.style.fontSize) child.style.fontSize = size + 'px';
-      child.style.lineHeight = '1.35';
+      if (!child.classList.contains('col-resizer')) {
+        if (child.style.fontSize) child.style.fontSize = size + 'px';
+        child.style.lineHeight = '1.35';
+      }
     });
 
     const parentBlock = getClosestBlock(el);
@@ -931,10 +1398,7 @@ const fontSizeInput = document.getElementById('font-size-input');
 fontSizeInput?.addEventListener('mousedown', saveCurrentSelection);
 fontSizeInput?.addEventListener('change', () => applyFontSizeChange(fontSizeInput.value));
 fontSizeInput?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    applyFontSizeChange(fontSizeInput.value);
-  }
+  if (e.key === 'Enter') { e.preventDefault(); applyFontSizeChange(fontSizeInput.value); }
 });
 
 document.getElementById('font-dec-btn')?.addEventListener('mousedown', saveCurrentSelection);
@@ -951,10 +1415,7 @@ const ftFontSizeInput = document.getElementById('ft-font-size-input');
 ftFontSizeInput?.addEventListener('mousedown', saveCurrentSelection);
 ftFontSizeInput?.addEventListener('change', () => applyFontSizeChange(ftFontSizeInput.value));
 ftFontSizeInput?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    applyFontSizeChange(ftFontSizeInput.value);
-  }
+  if (e.key === 'Enter') { e.preventDefault(); applyFontSizeChange(ftFontSizeInput.value); }
 });
 
 document.getElementById('ft-font-dec-btn')?.addEventListener('mousedown', saveCurrentSelection);
@@ -970,6 +1431,18 @@ document.getElementById('ft-font-inc-btn')?.addEventListener('click', () => {
 document.querySelectorAll('[data-cmd]').forEach(btn => {
   btn.addEventListener('click', () => {
     const cmd = btn.getAttribute('data-cmd');
+
+    if (selectedCells.size > 0) {
+      pushUndoState();
+      selectedCells.forEach(cell => {
+        if (cmd === 'bold') cell.style.fontWeight = cell.style.fontWeight === 'bold' ? 'normal' : 'bold';
+        if (cmd === 'italic') cell.style.fontStyle = cell.style.fontStyle === 'italic' ? 'normal' : 'italic';
+        if (cmd === 'underline') cell.style.textDecoration = cell.style.textDecoration === 'underline' ? 'none' : 'underline';
+      });
+      scheduleAutoSave();
+      return;
+    }
+
     const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
     if (multiSpans.length > 0) {
       pushUndoState();
@@ -991,6 +1464,21 @@ document.getElementById('font-family-select')?.addEventListener('change', (e) =>
 });
 
 function toggleTextCase() {
+  if (selectedCells.size > 0) {
+    pushUndoState();
+    selectedCells.forEach(cell => {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const cur = node.nodeValue;
+        const isUpper = cur === cur.toUpperCase() && cur !== cur.toLowerCase();
+        node.nodeValue = isUpper ? cur.toLowerCase() : cur.toUpperCase();
+      }
+    });
+    scheduleAutoSave();
+    return;
+  }
+
   applyFormatting(el => {
     const current = el.textContent;
     const isUpper = current === current.toUpperCase() && current !== current.toLowerCase();
@@ -1019,58 +1507,6 @@ formatPainterBtn?.addEventListener('click', () => {
   formatPainterBtn.classList.add('active');
 });
 
-function renderPresetsSelect() {
-  const sel = document.getElementById('preset-styles-select');
-  if (!sel) return;
-  sel.innerHTML = '<option value="">Estilos Salvos...</option>';
-  presets.forEach((p, idx) => {
-    const opt = document.createElement('option');
-    opt.value = idx;
-    opt.textContent = p.name;
-    sel.appendChild(opt);
-  });
-}
-
-document.getElementById('save-preset-btn')?.addEventListener('click', async () => {
-  const name = prompt('Nome para este estilo pré-definido:');
-  if (!name) return;
-  const sel = window.getSelection();
-  const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode) : editorCanvas;
-  const cs = window.getComputedStyle(node);
-
-  const styleObj = {
-    font: cs.fontFamily,
-    size: parseInt(cs.fontSize, 10) || 15,
-    bold: parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold',
-    italic: cs.fontStyle === 'italic',
-    color: rgbToHex(cs.color)
-  };
-
-  const { data } = await sb.from('user_presets').insert({
-    user_id: currentUser.id, name: name.trim(), style_json: styleObj
-  }).select().single();
-
-  if (data) {
-    presets.push(data);
-    renderPresetsSelect();
-  }
-});
-
-document.getElementById('preset-styles-select')?.addEventListener('change', (e) => {
-  const idx = e.target.value;
-  if (idx === '') return;
-  const p = presets[idx].style_json;
-  applyFormatting(el => {
-    el.style.fontFamily = p.font;
-    el.style.fontSize = p.size + 'px';
-    el.style.lineHeight = '1.35';
-    el.style.fontWeight = p.bold ? 'bold' : 'normal';
-    el.style.fontStyle = p.italic ? 'italic' : 'normal';
-    el.style.color = p.color;
-  });
-  e.target.value = '';
-});
-
 editorCanvas.addEventListener('mouseup', (e) => {
   saveCurrentSelection();
 
@@ -1091,7 +1527,7 @@ editorCanvas.addEventListener('mouseup', (e) => {
     return;
   }
 
-  if (e.ctrlKey || e.metaKey) {
+  if ((e.ctrlKey || e.metaKey) && !e.target.closest('.editor-table')) {
     if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
       const range = sel.getRangeAt(0);
       const span = document.createElement('span');
@@ -1112,45 +1548,19 @@ editorCanvas.addEventListener('mouseup', (e) => {
 });
 
 /* ==========================================================================
-   MARCAÇÃO REDIMENSIONÁVEL, ALINHAMENTO, RECUO E LISTAS
+   ALINHAMENTO E RECUO (MOVIMENTA PARÁGRAFO INTEIRO DA LISTA)
    ========================================================================== */
-function insertCalloutBox(bgColor, borderColor) {
-  pushUndoState();
-  const sel = window.getSelection();
-  let selectedText = 'Texto destacado...';
-  if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-    selectedText = sel.toString();
-    sel.deleteFromDocument();
-  }
-
-  const box = document.createElement('div');
-  box.className = 'callout-box';
-  box.style.backgroundColor = bgColor;
-  box.style.borderLeftColor = borderColor;
-  box.innerHTML = `<p>${escapeHtml(selectedText)}</p>`;
-
-  insertNodeAtCursor(box);
-  const afterP = document.createElement('p');
-  afterP.innerHTML = '<br>';
-  box.after(afterP);
-  scheduleAutoSave();
-}
-
-document.getElementById('insert-callout-btn')?.addEventListener('click', () => {
-  const preset = document.getElementById('callout-preset-select').value.split('|');
-  insertCalloutBox(preset[0], preset[1]);
-});
-document.getElementById('callout-custom-color')?.addEventListener('input', (e) => insertCalloutBox(e.target.value, '#334155'));
-document.getElementById('ft-callout-btn')?.addEventListener('click', () => {
-  const preset = document.getElementById('callout-preset-select').value.split('|');
-  insertCalloutBox(preset[0], preset[1]);
-  document.getElementById('floating-text-menu').style.display = 'none';
-});
-
 document.querySelectorAll('[data-align]').forEach(btn => {
   btn.addEventListener('click', () => {
     pushUndoState();
     const align = btn.getAttribute('data-align');
+
+    if (selectedCells.size > 0) {
+      selectedCells.forEach(cell => cell.style.textAlign = align);
+      scheduleAutoSave();
+      return;
+    }
+
     const sel = window.getSelection();
     if (sel && sel.anchorNode) {
       const block = getClosestBlock(sel.anchorNode);
@@ -1170,12 +1580,36 @@ document.querySelectorAll('[data-align]').forEach(btn => {
 function adjustParagraphIndent(deltaPx) {
   pushUndoState();
   const sel = window.getSelection();
-  if (!sel || !sel.anchorNode) return;
-  const block = getClosestBlock(sel.anchorNode);
-  if (block && block !== editorCanvas) {
-    const currentMargin = parseInt(block.style.marginLeft || '0', 10);
-    block.style.marginLeft = Math.max(0, currentMargin + deltaPx) + 'px';
+  if (!sel || sel.rangeCount === 0) return;
+
+  const range = sel.getRangeAt(0);
+  const targetBlocks = new Set();
+
+  // Coleta todos os itens de lista (<li>) ou blocos abrangidos pela seleção
+  editorCanvas.querySelectorAll('li, p, div, h1, h2, h3, blockquote').forEach(el => {
+    if (el !== editorCanvas && !el.classList.contains('callout-box') && !el.classList.contains('col-resizer')) {
+      if (sel.containsNode(el, true)) {
+        targetBlocks.add(el);
+      }
+    }
+  });
+
+  if (targetBlocks.size === 0) {
+    const singleBlock = getClosestBlock(range.startContainer);
+    if (singleBlock && singleBlock !== editorCanvas) targetBlocks.add(singleBlock);
   }
+
+  // Se selecionou todos os itens de uma <ul>, movimenta a lista inteira uniformemente
+  targetBlocks.forEach(block => {
+    if (block.tagName === 'LI' && block.parentElement?.classList.contains('custom-list')) {
+      const currentMargin = parseInt(block.style.marginLeft || '0', 10);
+      block.style.marginLeft = Math.max(0, currentMargin + deltaPx) + 'px';
+    } else if (!block.closest('li')) {
+      const currentMargin = parseInt(block.style.marginLeft || '0', 10);
+      block.style.marginLeft = Math.max(0, currentMargin + deltaPx) + 'px';
+    }
+  });
+
   scheduleAutoSave();
 }
 
@@ -1192,49 +1626,8 @@ editorCanvas.addEventListener('keydown', (e) => {
   }
 });
 
-document.getElementById('list-symbol-select')?.addEventListener('change', (e) => {
-  const sym = e.target.value;
-  if (!sym) return;
-  pushUndoState();
-
-  const ul = document.createElement('ul');
-  ul.className = 'custom-list';
-  const li = document.createElement('li');
-  const bullet = document.createElement('span');
-  bullet.className = 'list-bullet-marker';
-  bullet.contentEditable = 'false';
-  bullet.textContent = sym === '1.' ? '1.' : sym;
-  bullet.style.color = '#1976d2';
-  bullet.style.fontSize = '15px';
-
-  li.appendChild(bullet);
-  li.appendChild(document.createTextNode(' Item da lista'));
-  ul.appendChild(li);
-
-  insertNodeAtCursor(ul);
-  rebindDynamicElements();
-  scheduleAutoSave();
-  e.target.value = '';
-});
-
-document.getElementById('close-bullet-popover')?.addEventListener('click', () => bulletPopover.style.display = 'none');
-document.querySelectorAll('.bullet-sym-opt').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (!activeBulletEl) return;
-    pushUndoState();
-    activeBulletEl.textContent = btn.getAttribute('data-sym');
-    scheduleAutoSave();
-  });
-});
-document.getElementById('bullet-color-input')?.addEventListener('input', (e) => {
-  if (activeBulletEl) { activeBulletEl.style.color = e.target.value; scheduleAutoSave(); }
-});
-document.getElementById('bullet-size-input')?.addEventListener('input', (e) => {
-  if (activeBulletEl) { activeBulletEl.style.fontSize = e.target.value + 'px'; scheduleAutoSave(); }
-});
-
 /* ==========================================================================
-   TABELAS: REDIMENSIONAMENTO E MULTI-SELEÇÃO (CTRL+CLIQUE / ARRASTAR)
+   TABELAS: REDIMENSIONAMENTO, MULTI-SELEÇÃO E BOTÕES DE LINHA/COLUNA
    ========================================================================== */
 document.getElementById('insert-table-btn')?.addEventListener('click', () => {
   pushUndoState();
@@ -1314,7 +1707,7 @@ editorCanvas.addEventListener('mousedown', (e) => {
     } else {
       clearCellSelections();
     }
-  } else if (!e.target.closest('#floating-table-menu')) {
+  } else if (!e.target.closest('#floating-table-menu') && !e.target.closest('#top-toolbar')) {
     document.getElementById('floating-table-menu').style.display = 'none';
     clearCellSelections();
   }
@@ -1355,6 +1748,23 @@ function showTableMenu(table) {
   menu.style.left = Math.max(16, rect.left) + 'px';
 }
 
+// Adicionar Linha Acima
+document.getElementById('tbl-add-row-above')?.addEventListener('click', () => {
+  if (!activeTable || !activeCell) return;
+  pushUndoState();
+  const rowIdx = activeCell.parentElement.rowIndex;
+  const newRow = activeTable.insertRow(rowIdx);
+  const colCount = activeTable.rows[rowIdx + 1]?.cells.length || activeTable.rows[0].cells.length;
+  for (let i = 0; i < colCount; i++) {
+    const td = newRow.insertCell(i);
+    td.style.width = activeTable.rows[0].cells[i]?.style.width || '140px';
+    td.innerHTML = '<br>';
+  }
+  setupTableInteractions(activeTable);
+  scheduleAutoSave();
+});
+
+// Adicionar Linha Abaixo
 document.getElementById('tbl-add-row-below')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1363,21 +1773,28 @@ document.getElementById('tbl-add-row-below')?.addEventListener('click', () => {
   const colCount = activeTable.rows[0].cells.length;
   for (let i = 0; i < colCount; i++) {
     const td = newRow.insertCell(i);
-    td.style.width = activeTable.rows[0].cells[i].style.width || '140px';
+    td.style.width = activeTable.rows[0].cells[i]?.style.width || '140px';
     td.innerHTML = '<br>';
   }
   setupTableInteractions(activeTable);
   scheduleAutoSave();
 });
 
-document.getElementById('tbl-del-row')?.addEventListener('click', () => {
+// Adicionar Coluna à Esquerda
+document.getElementById('tbl-add-col-left')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
-  if (activeTable.rows.length > 1) activeTable.deleteRow(activeCell.parentElement.rowIndex);
-  else { activeTable.remove(); document.getElementById('floating-table-menu').style.display = 'none'; }
+  const colIdx = activeCell.cellIndex;
+  Array.from(activeTable.rows).forEach(row => {
+    const td = row.insertCell(colIdx);
+    td.style.width = '140px';
+    td.innerHTML = '<br>';
+  });
+  setupTableInteractions(activeTable);
   scheduleAutoSave();
 });
 
+// Adicionar Coluna à Direita
 document.getElementById('tbl-add-col-right')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1391,6 +1808,16 @@ document.getElementById('tbl-add-col-right')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
+// Excluir Linha
+document.getElementById('tbl-del-row')?.addEventListener('click', () => {
+  if (!activeTable || !activeCell) return;
+  pushUndoState();
+  if (activeTable.rows.length > 1) activeTable.deleteRow(activeCell.parentElement.rowIndex);
+  else { activeTable.remove(); document.getElementById('floating-table-menu').style.display = 'none'; }
+  scheduleAutoSave();
+});
+
+// Excluir Coluna
 document.getElementById('tbl-del-col')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1400,6 +1827,7 @@ document.getElementById('tbl-del-col')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
+// Cor de Fundo da Célula
 document.getElementById('tbl-cell-bg')?.addEventListener('input', (e) => {
   const color = e.target.value;
   if (selectedCells.size > 0) selectedCells.forEach(c => c.style.backgroundColor = color);
@@ -1407,6 +1835,7 @@ document.getElementById('tbl-cell-bg')?.addEventListener('input', (e) => {
   scheduleAutoSave();
 });
 
+// Excluir Tabela
 document.getElementById('tbl-del-table')?.addEventListener('click', () => {
   if (!activeTable) return;
   pushUndoState();
@@ -1500,7 +1929,7 @@ function setupImageResizer(wrapper) {
 }
 
 /* ==========================================================================
-   MINI MENUS FLUTUANTES, REBIND E AUTO-SAVE COM DEBOUNCE
+   MINI MENUS FLUTUANTES, REBIND DE MARCADORES E AUTO-SAVE
    ========================================================================== */
 function updateFloatingTextMenu() {
   const menu = document.getElementById('floating-text-menu');
@@ -1545,10 +1974,25 @@ makeMenuDraggable(document.getElementById('floating-table-menu'), document.getEl
 function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.editor-table').forEach(setupTableInteractions);
   editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
+
+  // 1º clique seleciona o marcador; 2º clique no mesmo marcador seleciona toda a lista
   editorCanvas.querySelectorAll('.list-bullet-marker').forEach(bullet => {
     bullet.onclick = (e) => {
       e.stopPropagation();
-      activeBulletEl = bullet;
+      const parentUl = bullet.closest('ul.custom-list');
+
+      if (activeBulletEl === bullet && selectedBullets.length === 1 && parentUl) {
+        selectedBullets = Array.from(parentUl.querySelectorAll('.list-bullet-marker'));
+        selectedBullets.forEach(b => b.classList.add('bullet-selected'));
+        document.getElementById('bullet-popover-title').textContent = `Editar Todos (${selectedBullets.length})`;
+      } else {
+        clearBulletSelections();
+        activeBulletEl = bullet;
+        bullet.classList.add('bullet-selected');
+        selectedBullets = [bullet];
+        document.getElementById('bullet-popover-title').textContent = 'Editar Símbolo';
+      }
+
       const rect = bullet.getBoundingClientRect();
       bulletPopover.style.display = 'flex';
       bulletPopover.style.top = (rect.bottom + 4) + 'px';
@@ -1558,6 +2002,19 @@ function rebindDynamicElements() {
     };
   });
 }
+
+// Fecha popovers ao clicar fora
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.custom-popover') &&
+      !e.target.closest('.icon-only-color-btn') &&
+      !e.target.closest('#styles-menu-btn') &&
+      !e.target.closest('#callouts-menu-btn') &&
+      !e.target.closest('#list-menu-btn') &&
+      !e.target.closest('.list-bullet-marker')) {
+    closeAllPopovers();
+    clearBulletSelections();
+  }
+});
 
 function insertNodeAtCursor(node) {
   const sel = window.getSelection();
