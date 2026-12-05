@@ -95,17 +95,18 @@ body {
 }
 
 /* ==========================================================================
-   BARRA SUPERIOR DE FERRAMENTAS
+   BARRA SUPERIOR DE FERRAMENTAS (COMPACTA, SEM BARRA DE ROLAGEM)
    ========================================================================== */
 .toolbar {
-  height: 50px;
+  min-height: 46px;
   background: #ffffff;
   border-bottom: 1px solid #e0e4ec;
   display: flex;
   align-items: center;
-  padding: 0 12px;
-  gap: 5px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  padding: 3px 10px;
+  gap: 3px;
+  overflow: visible;
   flex-shrink: 0;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
 }
@@ -113,14 +114,14 @@ body {
 .toolbar-group {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .toolbar-divider {
   width: 1px;
-  height: 24px;
+  height: 20px;
   background: #e2e8f0;
-  margin: 0 3px;
+  margin: 0 2px;
 }
 
 .toolbar-spacer {
@@ -130,16 +131,18 @@ body {
 .tool-btn, .icon-btn {
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 13px;
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 12.5px;
   color: #334155;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 3px;
   transition: transform 0.15s ease, background 0.15s ease;
   white-space: nowrap;
+  height: 28px;
 }
 
 .tool-btn:hover, .icon-btn:hover {
@@ -154,21 +157,22 @@ body {
 }
 
 .caret-down {
-  font-size: 10px;
+  font-size: 9px;
   color: #64748b;
   margin-left: 1px;
 }
 
 .tool-select {
-  padding: 4px 6px;
+  padding: 3px 5px;
   border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: 5px;
+  font-size: 12.5px;
   background: #fff;
   color: #1e293b;
   cursor: pointer;
   outline: none;
-  max-width: 145px;
+  max-width: 112px;
+  height: 26px;
 }
 
 /* STEPPER DE TAMANHO DE FONTE */
@@ -176,23 +180,23 @@ body {
   display: inline-flex;
   align-items: center;
   border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  border-radius: 5px;
   background: #ffffff;
   overflow: hidden;
-  height: 28px;
-}
-
-.font-size-stepper.compact {
   height: 26px;
 }
 
+.font-size-stepper.compact {
+  height: 24px;
+}
+
 .stepper-btn {
-  width: 22px;
+  width: 20px;
   height: 100%;
   border: none;
   background: #f8fafc;
   color: #334155;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   display: flex;
@@ -206,7 +210,7 @@ body {
 }
 
 .font-size-stepper input {
-  width: 38px;
+  width: 32px;
   height: 100%;
   border: none;
   border-left: 1px solid #e2e8f0;
@@ -227,11 +231,12 @@ body {
 
 /* BOTÕES ÚNICOS DE COR DO TEXTO E MARCA-TEXTO */
 .icon-only-color-btn {
-  width: 30px;
+  width: 28px;
   height: 28px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
+  color: #334155;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -240,8 +245,8 @@ body {
 }
 
 .icon-only-color-btn.compact {
-  width: 26px;
-  height: 26px;
+  width: 25px;
+  height: 25px;
 }
 
 .icon-only-color-btn:hover {
@@ -251,7 +256,7 @@ body {
 
 .letter-a-icon {
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
   color: #1c1b1f;
   border-bottom: 3px solid #d32f2f;
@@ -259,12 +264,13 @@ body {
 }
 
 .sync-status {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #2e7d32;
   background: #e8f5e9;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 12px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .sync-status.saving {
@@ -546,7 +552,7 @@ body {
 }
 
 /* ==========================================================================
-   POPOVERS CUSTOMIZADOS (PALETA, ESPAÇAMENTO, ESTILOS, DESTAQUE, TABELA, LISTA)
+   POPOVERS CUSTOMIZADOS
    ========================================================================== */
 .custom-popover {
   position: fixed;
@@ -1135,28 +1141,30 @@ body {
 }
 
 /* ==========================================================================
-   FOLHA DO EDITOR DE TEXTO
+   FOLHA DO EDITOR DE TEXTO (EXPANSÍVEL AUTOMATICAMENTE COM O CONTEÚDO)
    ========================================================================== */
 #editor-container {
   flex: 1;
   overflow-y: auto;
-  padding: 28px 36px;
+  overflow-x: auto;
+  padding: 28px 36px 60px;
   display: flex;
   justify-content: center;
+  align-items: flex-start;
   background: #f3f5f8;
 }
 
 .page-sheet {
   width: 100%;
   max-width: 960px;
-  min-height: calc(100vh - 106px);
+  height: auto;
+  min-height: calc(100vh - 110px);
   background: #ffffff;
   border-radius: 12px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
   border: 1px solid #e2e8f0;
-  padding: 36px 48px;
-  display: flex;
-  flex-direction: column;
+  padding: 36px 48px 48px;
+  display: block;
 }
 
 .page-title-input {
@@ -1170,14 +1178,18 @@ body {
   outline: none;
   width: 100%;
   background: transparent;
+  display: block;
 }
 
 .editor-canvas {
-  flex: 1;
+  min-height: calc(100vh - 230px);
+  width: 100%;
   outline: none;
   font-size: 15px;
   line-height: 1.55;
   color: #1e293b;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
 }
 
 .editor-canvas p,
@@ -1295,6 +1307,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .callout-badge-title {
@@ -1536,10 +1550,13 @@ ul.custom-list li {
   background: transparent;
   border: none;
   border-radius: 5px;
-  padding: 4px 7px;
+  padding: 4px 6px;
   font-size: 12px;
   cursor: pointer;
-  color: #1e293b;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ft-btn:hover {
