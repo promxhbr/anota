@@ -94,10 +94,14 @@ let selectedBullets = [];
 // Controle do Menu Flutuante de Imagem
 let activeImageWrapper = null;
 
+// Controle do Menu Flutuante de Destaque (Callout)
+let activeCalloutBox = null;
+
 const syncBadge = document.getElementById('sync-badge');
 const editorCanvas = document.getElementById('editor-canvas');
 const bulletPopover = document.getElementById('bullet-editor-popover');
 const floatingImageMenu = document.getElementById('floating-image-menu');
+const floatingCalloutMenu = document.getElementById('floating-callout-menu');
 
 function setSyncStatus(status, text) {
   if (!syncBadge) return;
@@ -235,7 +239,7 @@ function getCleanEditorHtmlSnapshot() {
   clone.querySelectorAll('.bullet-selected').forEach(el => el.classList.remove('bullet-selected'));
   clone.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
   clone.querySelectorAll('.anchor-flash').forEach(el => el.classList.remove('anchor-flash'));
-  clone.querySelectorAll('.col-resizer, .row-resizer, .table-corner-resizer').forEach(el => el.remove());
+  clone.querySelectorAll('.col-resizer, .row-resizer, .table-corner-resizer, .callout-handle').forEach(el => el.remove());
   return clone.innerHTML;
 }
 
@@ -1444,7 +1448,7 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
 
   const darkerTone = darkenHexColor(bgColor, 45);
   const box = document.createElement('div');
-  box.className = 'callout-box';
+  box.className = 'callout-box align-left';
   box.style.backgroundColor = bgColor;
   box.style.borderLeftColor = darkerTone;
 
@@ -1465,6 +1469,7 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
   const afterP = document.createElement('p');
   afterP.innerHTML = '<br>';
   box.after(afterP);
+  setupCalloutInteractions(box);
   recordPostActionState();
   scheduleAutoSave();
 }
@@ -1635,6 +1640,7 @@ function collectSelectedParagraphBlocks(sel) {
   candidates.forEach(el => {
     if (el === editorCanvas) return;
     if (el.classList.contains('callout-box') ||
+        el.classList.contains('callout-handle') ||
         el.classList.contains('list-item-content') ||
         el.classList.contains('col-resizer') ||
         el.classList.contains('row-resizer') ||
@@ -3459,6 +3465,150 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 /* ==========================================================================
+   CONTROLE DOS MARCADORES / DESTAQUES (4 CANTOS + MENU FLUTUANTE)
+   ========================================================================== */
+function ensureCalloutHandles(box) {
+  if (!box) return;
+  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
+    if (!box.querySelector(`.callout-handle.${pos}`)) {
+      const handle = document.createElement('div');
+      handle.className = `callout-handle ${pos}`;
+      handle.contentEditable = 'false';
+      box.appendChild(handle);
+    }
+  });
+}
+
+function setupCalloutInteractions(box) {
+  ensureCalloutHandles(box);
+}
+
+function showCalloutMenu(box) {
+  if (!floatingCalloutMenu || !box) return;
+  activeCalloutBox = box;
+  const rect = box.getBoundingClientRect();
+  floatingCalloutMenu.style.display = 'flex';
+  floatingCalloutMenu.style.top = Math.max(52, rect.top - 44) + 'px';
+  floatingCalloutMenu.style.left = Math.max(16, rect.left) + 'px';
+}
+
+function hideCalloutMenu() {
+  if (floatingCalloutMenu) floatingCalloutMenu.style.display = 'none';
+  activeCalloutBox = null;
+}
+
+function clearCalloutSelections() {
+  editorCanvas.querySelectorAll('.callout-box.selected').forEach(b => b.classList.remove('selected'));
+  hideCalloutMenu();
+}
+
+editorCanvas.addEventListener('mousedown', (e) => {
+  const handle = e.target.closest('.callout-handle');
+  if (handle) {
+    const box = handle.closest('.callout-box');
+    if (!box) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndoState();
+    clearCalloutSelections();
+    box.classList.add('selected');
+    showCalloutMenu(box);
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startWidth = box.offsetWidth;
+    const startHeight = box.offsetHeight;
+    const maxWidth = editorCanvas.clientWidth;
+    const isLeft = handle.classList.contains('nw') || handle.classList.contains('sw');
+    const isTop = handle.classList.contains('nw') || handle.classList.contains('ne');
+
+    function onMouseMove(moveEvent) {
+      const deltaX = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
+      const deltaY = isTop ? (startY - moveEvent.clientY) : (moveEvent.clientY - startY);
+      box.style.width = Math.min(maxWidth, Math.max(140, startWidth + deltaX)) + 'px';
+      box.style.minHeight = Math.max(40, startHeight + deltaY) + 'px';
+      showCalloutMenu(box);
+    }
+
+    function onMouseUp() {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      recordPostActionState();
+      scheduleAutoSave();
+    }
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+    return;
+  }
+
+  const clickedBox = e.target.closest('.callout-box');
+  if (clickedBox) {
+    ensureCalloutHandles(clickedBox);
+    clearCalloutSelections();
+    clickedBox.classList.add('selected');
+    showCalloutMenu(clickedBox);
+  }
+}, true);
+
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('.callout-box') && !e.target.closest('#floating-callout-menu')) {
+    clearCalloutSelections();
+  }
+});
+
+function setActiveCalloutAlignment(align) {
+  const target = activeCalloutBox || editorCanvas.querySelector('.callout-box.selected');
+  if (!target) return;
+
+  pushUndoState();
+  target.classList.remove('align-left', 'align-center', 'align-right');
+  target.classList.add('align-' + align);
+
+  if (align === 'center') {
+    target.style.marginLeft = 'auto';
+    target.style.marginRight = 'auto';
+  } else if (align === 'right') {
+    target.style.marginLeft = 'auto';
+    target.style.marginRight = '0';
+  } else {
+    target.style.marginLeft = '0';
+    target.style.marginRight = 'auto';
+  }
+
+  showCalloutMenu(target);
+  recordPostActionState();
+  scheduleAutoSave();
+}
+
+document.getElementById('callout-align-left')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveCalloutAlignment('left');
+});
+
+document.getElementById('callout-align-center')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveCalloutAlignment('center');
+});
+
+document.getElementById('callout-align-right')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveCalloutAlignment('right');
+});
+
+document.getElementById('callout-delete-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const target = activeCalloutBox || editorCanvas.querySelector('.callout-box.selected');
+  if (!target) return;
+
+  pushUndoState();
+  target.remove();
+  hideCalloutMenu();
+  recordPostActionState();
+  scheduleAutoSave();
+});
+
+/* ==========================================================================
    MINI MENUS FLUTUANTES ARRASTÁVEIS, REBIND DE MARCADORES E AUTO-SAVE
    ========================================================================== */
 function updateFloatingTextMenu() {
@@ -3503,6 +3653,7 @@ makeMenuDraggable(document.getElementById('floating-text-menu'), document.getEle
 makeMenuDraggable(document.getElementById('floating-table-menu'), document.getElementById('floating-table-drag'));
 makeMenuDraggable(bulletPopover, document.getElementById('bullet-popover-drag'));
 makeMenuDraggable(floatingImageMenu, document.getElementById('floating-image-drag'));
+makeMenuDraggable(floatingCalloutMenu, document.getElementById('floating-callout-drag'));
 
 function migrateLegacyListItems() {
   editorCanvas.querySelectorAll('ul.custom-list li').forEach(li => {
@@ -3534,6 +3685,7 @@ function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.editor-table').forEach(setupTableInteractions);
   editorCanvas.querySelectorAll('img').forEach(wrapExistingImgElement);
   editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
+  editorCanvas.querySelectorAll('.callout-box').forEach(setupCalloutInteractions);
   migrateLegacyListItems();
 
   editorCanvas.querySelectorAll('.list-bullet-marker').forEach(bullet => {
@@ -3646,117 +3798,3 @@ document.getElementById('undo-btn')?.addEventListener('click', performUndo);
 
 // Inicializa
 initAuth();
-// ==========================================================================
-// CONTROLE DOS MARCADORES / DESTAQUES (4 CANTOS + MENU FLUTUANTE)
-// ==========================================================================
-(function initCalloutControls() {
-  const editor = document.getElementById('editor-canvas');
-  const menu = document.getElementById('floating-callout-menu');
-  if (!editor || !menu) return;
-
-  let activeCallout = null;
-
-  function ensureCalloutHandles(box) {
-    if (box.querySelector('.callout-handle')) return;
-    ['nw', 'ne', 'sw', 'se'].forEach((dir) => {
-      const handle = document.createElement('div');
-      handle.className = `callout-handle ${dir}`;
-      handle.contentEditable = 'false';
-      handle.addEventListener('mousedown', (e) => startCalloutResize(e, box, dir));
-      box.appendChild(handle);
-    });
-  }
-
-  function positionCalloutMenu(box) {
-    const rect = box.getBoundingClientRect();
-    menu.style.display = 'flex';
-    const menuRect = menu.getBoundingClientRect();
-    const top = Math.max(54, rect.top - menuRect.height - 8);
-    const left = Math.min(
-      window.innerWidth - menuRect.width - 12,
-      Math.max(12, rect.left + (rect.width - menuRect.width) / 2)
-    );
-    menu.style.top = `${top}px`;
-    menu.style.left = `${left}px`;
-  }
-
-  function selectCallout(box) {
-    if (activeCallout && activeCallout !== box) {
-      activeCallout.classList.remove('selected');
-    }
-    activeCallout = box;
-    activeCallout.classList.add('selected');
-    ensureCalloutHandles(box);
-    positionCalloutMenu(box);
-  }
-
-  function clearCalloutSelection() {
-    if (activeCallout) {
-      activeCallout.classList.remove('selected');
-      activeCallout = null;
-    }
-    menu.style.display = 'none';
-  }
-
-  function startCalloutResize(e, box, dir) {
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const startWidth = box.getBoundingClientRect().width;
-    const maxWidth = editor.clientWidth;
-
-    function onMouseMove(moveEvent) {
-      const dx = moveEvent.clientX - startX;
-      const factor = dir.includes('w') ? -1 : 1;
-      const newWidth = Math.min(maxWidth, Math.max(140, startWidth + dx * factor));
-      box.style.width = `${Math.round(newWidth)}px`;
-      positionCalloutMenu(box);
-    }
-
-    function onMouseUp() {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      editor.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-  }
-
-  // Selecionar ao clicar no destaque
-  editor.addEventListener('click', (e) => {
-    const box = e.target.closest('.callout-box');
-    if (box) {
-      selectCallout(box);
-    } else {
-      clearCalloutSelection();
-    }
-  });
-
-  // Fechar menu ao clicar fora do editor e do menu
-  document.addEventListener('mousedown', (e) => {
-    if (!e.target.closest('.callout-box') && !e.target.closest('#floating-callout-menu')) {
-      clearCalloutSelection();
-    }
-  });
-
-  // Botões de Alinhamento e Exclusão
-  const setAlign = (alignClass) => {
-    if (!activeCallout) return;
-    activeCallout.classList.remove('align-left', 'align-center', 'align-right');
-    activeCallout.classList.add(alignClass);
-    positionCalloutMenu(activeCallout);
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-
-  document.getElementById('callout-align-left')?.addEventListener('click', () => setAlign('align-left'));
-  document.getElementById('callout-align-center')?.addEventListener('click', () => setAlign('align-center'));
-  document.getElementById('callout-align-right')?.addEventListener('click', () => setAlign('align-right'));
-
-  document.getElementById('callout-delete-btn')?.addEventListener('click', () => {
-    if (!activeCallout) return;
-    activeCallout.remove();
-    clearCalloutSelection();
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-})();
