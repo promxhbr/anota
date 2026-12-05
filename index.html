@@ -56,9 +56,9 @@
 
     <!-- Formatação Básica -->
     <div class="toolbar-group">
-      <button type="button" class="tb-btn" data-cmd="bold" title="Negrito (Ctrl+B)"><b>N</b></button>
-      <button type="button" class="tb-btn" data-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
-      <button type="button" class="tb-btn" data-cmd="underline" title="Sublinhado (Ctrl+U)"><u>S</u></button>
+      <button type="button" class="tb-btn" data-cmd="bold" title="Negrito"><b>N</b></button>
+      <button type="button" class="tb-btn" data-cmd="italic" title="Itálico"><i>I</i></button>
+      <button type="button" class="tb-btn" data-cmd="underline" title="Sublinhado"><u>S</u></button>
       <button type="button" class="tb-btn" id="case-toggle-btn" title="Caixa Alta / Caixa Simples">Aa</button>
       <button type="button" class="tb-btn" id="format-painter-btn" title="Copiar Formatação (Pincel)">🖌️</button>
     </div>
@@ -92,14 +92,17 @@
       <button type="button" class="tb-btn" id="indent-btn" title="Aumentar Recuo (Tab)">⇥</button>
     </div>
 
-    <!-- Botão Único de Lista & Tabela -->
+    <!-- Lista, Tabela, Âncora & Link -->
     <div class="toolbar-group">
       <button type="button" class="tb-btn" id="list-menu-btn" title="Converter em Lista">☰• Lista</button>
-      <button type="button" class="tb-btn" id="insert-table-btn" title="Inserir Tabela">⊞ Tabela</button>
+      <button type="button" class="tb-btn" id="insert-table-btn" title="Inserir Tabela (Selecionar Linhas e Colunas)">⊞ Tabela</button>
+      <button type="button" class="tb-btn" id="anchor-btn" title="Criar Âncora no Texto Selecionado">⚓ Âncora</button>
+      <button type="button" class="tb-btn" id="link-btn" title="Inserir / Colar Link no Texto">🔗 Link</button>
     </div>
 
-    <!-- Desfazer & Sincronização -->
+    <!-- Atalhos, Desfazer & Sincronização -->
     <div class="toolbar-group">
+      <button type="button" class="tb-btn" id="shortcuts-btn" title="Configurar Atalhos de Teclado">⌨️ Atalhos</button>
       <button type="button" class="tb-btn" id="undo-btn" title="Desfazer (Ctrl+Z)">↩</button>
       <span id="sync-badge">Sincronizado</span>
     </div>
@@ -109,13 +112,13 @@
   <div id="workspace">
     <aside id="sidebar">
       <div class="sidebar-columns">
-        <!-- Coluna 1: Cadernos com Seções expansíveis -->
+        <!-- Coluna 1: Cadernos com Seções expansíveis (sem ícones nas seções) -->
         <div class="nav-col nav-col-notebooks">
           <div class="nav-header">
             <span>Cadernos</span>
             <button type="button" class="add-mini-btn" id="add-notebook-btn" title="Novo Caderno">+</button>
           </div>
-          <ul class="tree-list" id="notebooks-tree-list"></ul>
+          <ul class="tree-list no-section-icons" id="notebooks-tree-list"></ul>
         </div>
 
         <!-- Coluna 2: Páginas e Subpáginas -->
@@ -128,9 +131,9 @@
         </div>
       </div>
 
-      <!-- Rodapé Fixo do Menu Lateral com Botão Sair -->
+      <!-- Rodapé Fixo do Menu Lateral com Botão Sair Discreto -->
       <div class="sidebar-footer">
-        <button type="button" id="logout-btn" class="btn-sidebar-logout" title="Sair da conta">⎋ Sair</button>
+        <button type="button" id="logout-btn" class="btn-sidebar-logout-discreet" title="Sair da conta">Sair</button>
       </div>
     </aside>
 
@@ -144,7 +147,16 @@
     </main>
   </div>
 
-  <!-- ================= POPOVER DE LISTA (BOTÃO ÚNICO) ================= -->
+  <!-- ================= POPOVER DE MINI-TABELA (SELEÇÃO DE LINHAS E COLUNAS) ================= -->
+  <div id="table-grid-popover" class="custom-popover md-elevation-3">
+    <div class="palette-header">
+      <span id="table-grid-label">Inserir Tabela: 0 × 0</span>
+      <span class="close-popover" id="close-table-grid-popover">✕</span>
+    </div>
+    <div id="table-size-grid" class="table-size-grid" role="grid" aria-label="Selecionar tamanho da tabela"></div>
+  </div>
+
+  <!-- ================= POPOVER DE LISTA (SÍMBOLOS + CORES PRÉ-DEFINIDAS) ================= -->
   <div id="list-popover" class="custom-popover md-elevation-3">
     <div class="palette-header">
       <span>Símbolo da Lista</span>
@@ -161,8 +173,14 @@
       <button type="button" class="tb-btn list-sym-choice" data-sym="✘" title="Cruz">✘</button>
       <button type="button" class="tb-btn list-sym-choice" data-sym="★" title="Estrela">★</button>
       <button type="button" class="tb-btn list-sym-choice" data-sym="◆" title="Losango">◆</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="❖" title="Ornamento">❖</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="1." title="Numérica">1.</button>
+      <button type="button" class="tb-btn list-sym-choice" data-sym="1." title="Numérica (1., 2., 3.)">1.</button>
+      <button type="button" class="tb-btn list-sym-choice" data-sym="a." title="Alfabética (a., b., c.)">a.</button>
+      <button type="button" class="tb-btn list-sym-choice" data-sym="A." title="Alfabética Maiúscula (A., B., C.)">A.</button>
+      <button type="button" class="tb-btn list-sym-choice" data-sym="I." title="Romano (I., II., III.)">I.</button>
+    </div>
+    <div class="list-colors-section">
+      <span class="list-colors-label">Cor do Marcador</span>
+      <div class="palette-grid" id="list-preset-colors"></div>
     </div>
   </div>
 
@@ -237,7 +255,7 @@
     </div>
   </div>
 
-  <!-- ================= POPOVER DE PALETA DE 6 CORES (TEXTO / MARCA-TEXTO) ================= -->
+  <!-- ================= POPOVER DE PALETA DE CORES (TEXTO / MARCA-TEXTO) ================= -->
   <div id="color-palette-popover" class="custom-popover md-elevation-3">
     <div class="palette-header">
       <span id="palette-popover-title">Cor do Texto</span>
@@ -245,11 +263,47 @@
     </div>
     <div class="palette-grid" id="palette-swatches-grid"></div>
     <div id="palette-actions-row" class="palette-actions-row">
-      <button type="button" id="remove-highlight-btn" class="btn-clear-hl">✕ Sem destaque</button>
+      <button type="button" id="remove-highlight-btn" class="btn-clear-hl">✕ Remover cor</button>
     </div>
     <div id="palette-edit-hint" class="palette-edit-hint">
       Clique em uma cor acima para alterá-la e salvar permanentemente.
       <input type="color" id="hidden-palette-color-input" class="hidden-color-picker">
+    </div>
+  </div>
+
+  <!-- ================= MODAL INSERIR / EDITAR LINK DE ÂNCORA ================= -->
+  <div id="link-editor-modal" class="modal-backdrop">
+    <div class="modal-box modal-box-sm md-elevation-3">
+      <h3 id="link-modal-title">Inserir Link / Âncora</h3>
+      <label class="modal-label" for="link-display-text">Texto de Exibição</label>
+      <input type="text" id="link-display-text" class="md-input" placeholder="Texto que aparecerá na página...">
+
+      <label class="modal-label" for="link-target-url">Link da Âncora ou URL</label>
+      <input type="text" id="link-target-url" class="md-input" placeholder="Cole aqui o link da âncora copiado...">
+
+      <div class="modal-footer">
+        <button type="button" id="link-modal-remove-btn" class="btn-modal-danger" style="display:none;">Remover Link</button>
+        <div class="modal-footer-right">
+          <button type="button" id="link-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
+          <button type="button" id="link-modal-save-btn" class="md-btn-filled">Aplicar Link</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL DE ATALHOS DE TECLADO ================= -->
+  <div id="shortcuts-modal" class="modal-backdrop">
+    <div class="modal-box md-elevation-3">
+      <div class="palette-header">
+        <h3>Atalhos de Teclado</h3>
+        <button type="button" id="reset-shortcuts-btn" class="mini-icon-btn" title="Restaurar Padrões">Restaurar Padrões</button>
+      </div>
+      <p class="modal-desc">Clique no campo ao lado da função e pressione a combinação desejada (ex.: Ctrl+Shift+H).</p>
+      <div id="shortcuts-list" class="shortcuts-list"></div>
+      <div class="modal-footer-right">
+        <button type="button" id="shortcuts-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
+        <button type="button" id="shortcuts-modal-save-btn" class="md-btn-filled">Salvar Atalhos</button>
+      </div>
     </div>
   </div>
 
@@ -316,6 +370,8 @@
         <rect id="ft-highlight-bar-indicator" x="2" y="20" width="20" height="3" rx="1" fill="#fef08a"/>
       </svg>
     </button>
+    <button type="button" class="tb-btn" id="ft-anchor-btn" title="Criar Âncora">⚓</button>
+    <button type="button" class="tb-btn" id="ft-link-btn" title="Inserir Link">🔗</button>
   </div>
 
   <!-- ================= MINI MENU FLUTUANTE DE TABELA (APENAS ÍCONES) ================= -->
@@ -347,6 +403,27 @@
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
         <rect x="3" y="3" width="10" height="18" rx="1"></rect>
         <path d="M16 12h5M18.5 9.5v5"></path>
+      </svg>
+    </button>
+    <!-- Alinhar Tabela à Esquerda -->
+    <button type="button" class="tb-btn" id="tbl-align-left" title="Alinhar Tabela à Esquerda">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 4v16"></path>
+        <rect x="6" y="7" width="12" height="10" rx="1"></rect>
+      </svg>
+    </button>
+    <!-- Centralizar Tabela -->
+    <button type="button" class="tb-btn" id="tbl-align-center" title="Centralizar Tabela">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 3v3M12 18v3"></path>
+        <rect x="5" y="7" width="14" height="10" rx="1"></rect>
+      </svg>
+    </button>
+    <!-- Alinhar Tabela à Direita -->
+    <button type="button" class="tb-btn" id="tbl-align-right" title="Alinhar Tabela à Direita">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 4v16"></path>
+        <rect x="6" y="7" width="12" height="10" rx="1"></rect>
       </svg>
     </button>
     <!-- Excluir Linha -->
@@ -399,6 +476,15 @@
       <label class="inline-field-label">Tam: <input type="number" id="bullet-size-input" value="15" min="8" max="48" class="tb-input bullet-size-field"></label>
     </div>
   </div>
+
+  <!-- ================= BOTÃO FLUTUANTE DE RETORNO DE ÂNCORA (CANTO INFERIOR DIREITO) ================= -->
+  <div id="anchor-return-bar" class="anchor-return-bar md-elevation-3" style="display:none;">
+    <button type="button" id="anchor-return-btn" class="anchor-return-btn" title="Voltar ao local anterior">↩ Voltar ao ponto anterior</button>
+    <button type="button" id="anchor-return-close" class="anchor-return-close" title="Fechar aviso">✕</button>
+  </div>
+
+  <!-- ================= TOAST DE NOTIFICAÇÃO RÁPIDA (EX: LINK DE ÂNCORA COPIADO) ================= -->
+  <div id="app-toast" class="app-toast md-elevation-3" style="display:none;"></div>
 
   <script src="./app.js"></script>
 </body>
