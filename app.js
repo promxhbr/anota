@@ -365,7 +365,7 @@ function openEditModal(type, id) {
     itemModalTitle.textContent = 'Editar Seção';
     itemModalNameInput.value = sec.name;
     itemModalColorGroup.style.display = 'none';
-  } } else if (type === 'page') {
+  } else if (type === 'page') {
     const pg = pages.find(p => p.id === id);
     if (!pg) return;
     const lvl = getPageSublevel(pg);
