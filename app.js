@@ -767,39 +767,50 @@ async function persistColorPaletteToSupabase(type) {
   setSyncStatus('', 'Sincronizado');
 }
 
-// Botão para remover destaque do marca-texto
-document.getElementById('remove-highlight-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  restoreSavedSelection();
-  applyFormatting(el => {
-    el.style.backgroundColor = 'transparent';
-    el.querySelectorAll('*').forEach(child => child.style.backgroundColor = 'transparent');
+// Botão para remover destaque do marca-texto (remove dos filhos e dos spans pais)
+const removeHlBtn = document.getElementById('remove-highlight-btn');
+if (removeHlBtn) {
+  removeHlBtn.addEventListener('mousedown', (e) => {
+    e.preventDefault(); // Impede que o clique no botão desfaça a seleção do texto
   });
-  colorPalettePopover.style.display = 'none';
-});
 
-document.getElementById('text-color-menu-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('text', e.currentTarget);
-});
-document.getElementById('highlight-color-menu-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('highlight', e.currentTarget);
-});
-document.getElementById('ft-text-color-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('text', e.currentTarget);
-});
-document.getElementById('ft-highlight-btn').addEventListener('click', (e) => {
-  e.stopPropagation();
-  openColorPalettePopover('highlight', e.currentTarget);
-});
+  removeHlBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    restoreSavedSelection();
+    pushUndoState();
 
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('#color-palette-popover') && !e.target.closest('.icon-only-color-btn')) {
+    const sel = window.getSelection();
+    const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
+
+    // 1. Limpa spans externos (ancestrais) que tenham backgroundColor dentro do editor
+    if (sel && sel.rangeCount > 0) {
+      let node = sel.getRangeAt(0).commonAncestorContainer;
+      if (node.nodeType === 3) node = node.parentElement;
+      while (node && node !== editorCanvas) {
+        if (node.tagName === 'SPAN' && node.style.backgroundColor) {
+          node.style.backgroundColor = '';
+        }
+        node = node.parentElement;
+      }
+    }
+
+    // 2. Limpa a seleção atual e quaisquer spans internos
+    if (multiSpans.length > 0) {
+      multiSpans.forEach(el => {
+        el.style.backgroundColor = '';
+        el.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
+      });
+    } else if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      applyFormatting(el => {
+        el.style.backgroundColor = 'transparent';
+        el.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
+      });
+    }
+
     colorPalettePopover.style.display = 'none';
-  }
-});
+    scheduleAutoSave();
+  });
+}
 
 /* ==========================================================================
    EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, TAMANHO DA FONTE E ESPAÇAMENTO
