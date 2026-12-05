@@ -1687,3 +1687,27 @@ ul.custom-list li {
   border: 1px solid #cbd5e1;
   border-radius: 4px;
 }
+#sync-badge {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background-color: #2e7d32; /* Verde: Sincronizado */
+  font-size: 0;
+  color: transparent;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+  box-shadow: 0 0 0 2px rgba(46, 125, 50, 0.18);
+  cursor: help;
+}
+
+#sync-badge.saving {
+  background-color: #ed6c02; /* Laranja: Salvando / Pendente */
+  box-shadow: 0 0 0 2px rgba(237, 108, 2, 0.22);
+}
+
+#sync-badge.error {
+  background-color: #d32f2f; /* Vermelho: Erro ao salvar */
+  box-shadow: 0 0 0 2px rgba(211, 47, 47, 0.22);
+}
