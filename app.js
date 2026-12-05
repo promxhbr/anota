@@ -767,14 +767,16 @@ async function persistColorPaletteToSupabase(type) {
   setSyncStatus('', 'Sincronizado');
 }
 
-// Botão para remover destaque do marca-texto (remove dos filhos e dos spans pais)
+// Botão para remover destaque do marca-texto
 const removeHlBtn = document.getElementById('remove-highlight-btn');
 if (removeHlBtn) {
   removeHlBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault(); // Impede que o clique no botão desfaça a seleção do texto
+    e.preventDefault();
+    e.stopPropagation();
   });
 
   removeHlBtn.addEventListener('click', (e) => {
+    e.preventDefault();
     e.stopPropagation();
     restoreSavedSelection();
     pushUndoState();
@@ -782,29 +784,35 @@ if (removeHlBtn) {
     const sel = window.getSelection();
     const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
 
-    // 1. Limpa spans externos (ancestrais) que tenham backgroundColor dentro do editor
-    if (sel && sel.rangeCount > 0) {
-      let node = sel.getRangeAt(0).commonAncestorContainer;
-      if (node.nodeType === 3) node = node.parentElement;
-      while (node && node !== editorCanvas) {
-        if (node.tagName === 'SPAN' && node.style.backgroundColor) {
-          node.style.backgroundColor = '';
-        }
-        node = node.parentElement;
-      }
-    }
-
-    // 2. Limpa a seleção atual e quaisquer spans internos
+    // Caso 1: Multi-seleção com Ctrl
     if (multiSpans.length > 0) {
       multiSpans.forEach(el => {
         el.style.backgroundColor = '';
         el.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
       });
-    } else if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-      applyFormatting(el => {
-        el.style.backgroundColor = 'transparent';
-        el.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
-      });
+    } 
+    // Caso 2: Seleção normal de texto
+    else if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      // Remove fundo usando o motor nativo do contenteditable (quebra spans parciais automaticamente)
+      document.execCommand('styleWithCSS', false, true);
+      document.execCommand('hiliteColor', false, 'rgba(0, 0, 0, 0)');
+      document.execCommand('backColor', false, 'rgba(0, 0, 0, 0)');
+
+      // Garante que qualquer span remanescente dentro ou exatamente na seleção tenha o fundo limpo
+      const range = sel.getRangeAt(0);
+      let container = range.commonAncestorContainer;
+      if (container.nodeType === 3) container = container.parentElement;
+
+      if (container && editorCanvas.contains(container)) {
+        if (container.tagName === 'SPAN' && container.textContent.trim() === sel.toString().trim()) {
+          container.style.backgroundColor = '';
+        }
+        container.querySelectorAll('*').forEach(el => {
+          if (sel.containsNode(el, true)) {
+            el.style.backgroundColor = '';
+          }
+        });
+      }
     }
 
     colorPalettePopover.style.display = 'none';
