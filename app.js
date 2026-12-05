@@ -1795,10 +1795,24 @@ function getListItemTextWithoutBullet(li) {
 
 function focusStartOfListItem(li) {
   if (!li) return;
-  const target = li.querySelector('.list-item-content') || li;
+  const contentBox = li.querySelector('.list-item-content') || li;
+  contentBox.focus();
+
+  let targetNode = contentBox.firstChild;
+  if (!targetNode) {
+    targetNode = document.createTextNode('');
+    contentBox.appendChild(targetNode);
+  }
+
   const sel = window.getSelection();
   const range = document.createRange();
-  range.setStart(target, 0);
+
+  if (targetNode.nodeType === 3) {
+    range.setStart(targetNode, 0);
+  } else {
+    range.setStart(contentBox, 0);
+  }
+
   range.collapse(true);
   sel.removeAllRanges();
   sel.addRange(range);
@@ -1971,9 +1985,9 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
 
 function handleEnterInsideList(e, li) {
   e.preventDefault();
+  e.stopPropagation();
   pushUndoState();
 
-  const ul = li.closest('ul.custom-list');
   const bullet = li.querySelector('.list-bullet-marker');
   const contentBox = li.querySelector('.list-item-content');
   const currentSym = bullet ? bullet.textContent.trim() : '•';
@@ -1988,6 +2002,52 @@ function handleEnterInsideList(e, li) {
     return;
   }
 
+  let trailingHtml = '';
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && contentBox) {
+    const range = sel.getRangeAt(0);
+    if (contentBox.contains(range.endContainer)) {
+      const afterRange = range.cloneRange();
+      afterRange.selectNodeContents(contentBox);
+      afterRange.setStart(range.endContainer, range.endOffset);
+      const extracted = afterRange.extractContents();
+      const tempDiv = document.createElement('div');
+      tempDiv.appendChild(extracted);
+      trailingHtml = tempDiv.innerHTML
+        .replace(/<\/(p|div)>/gi, '')
+        .replace(/<(p|div)[^>]*>/gi, '')
+        .replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '')
+        .trim();
+
+      if (contentBox.textContent.replace(/\u200B/g, '').trim().length > 0) {
+        contentBox.querySelectorAll('br').forEach(br => br.remove());
+      } else if (!contentBox.querySelector('img')) {
+        contentBox.innerHTML = '<br>';
+      }
+    }
+  }
+
+  const nextSym = getNextListMarker(currentSym);
+  const newLi = createListItemElementFromHtml(nextSym, trailingHtml, currentColor, currentLevel);
+  if (bullet && bullet.style.fontSize) {
+    newLi.querySelector('.list-bullet-marker').style.fontSize = bullet.style.fontSize;
+  }
+
+  const newContentBox = newLi.querySelector('.list-item-content');
+  if (newContentBox && !trailingHtml) {
+    newContentBox.innerHTML = '<br>';
+  }
+
+  li.after(newLi);
+  rebindDynamicElements();
+
+  requestAnimationFrame(() => {
+    focusStartOfListItem(newLi);
+  });
+
+  recordPostActionState();
+  scheduleAutoSave();
+}
   const sel = window.getSelection();
   let trailingHtml = '';
   if (sel && sel.rangeCount > 0 && contentBox) {
