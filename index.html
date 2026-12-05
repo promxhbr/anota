@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Caderno Digital - Supabase Sync</title>
+  <title>Caderno Digital - Material Workspace</title>
 
   <!-- SDK Oficial Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -13,25 +13,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;600&family=Montserrat:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 
-  <!-- Estilos separados -->
+  <!-- Estilos Material Design -->
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 
   <!-- ================= TELA DE AUTENTICAÇÃO ================= -->
   <div id="login-screen">
-    <form class="login-card" id="login-form">
+    <form class="login-card md-elevation-3" id="login-form">
       <h2>Caderno Digital</h2>
       <p class="login-subtitle">Entre com sua conta Supabase para sincronizar</p>
-      <input type="email" id="login-email" placeholder="Seu e-mail" autocomplete="username" required>
-      <input type="password" id="login-password" placeholder="Sua senha" autocomplete="current-password" required>
-      <button type="submit" id="login-submit-btn">Entrar</button>
+      <input type="email" id="login-email" class="md-input" placeholder="Seu e-mail" autocomplete="username" required>
+      <input type="password" id="login-password" class="md-input" placeholder="Sua senha" autocomplete="current-password" required>
+      <button type="submit" id="login-submit-btn" class="md-btn-filled">Entrar</button>
       <div id="login-error" class="login-error-msg"></div>
     </form>
   </div>
 
-  <!-- ================= BARRA DE FERRAMENTAS ================= -->
-  <div id="top-toolbar">
+  <!-- ================= BARRA DE FERRAMENTAS SUPERIOR (MATERIAL APP BAR) ================= -->
+  <header id="top-toolbar" class="md-elevation-1">
     <div class="toolbar-group">
       <button class="tb-btn" id="toggle-sidebar-btn" title="Mostrar/Ocultar Cadernos">☰</button>
     </div>
@@ -50,7 +50,7 @@
       </select>
 
       <button class="tb-btn" id="font-dec-btn" title="Diminuir Fonte">A-</button>
-      <input type="number" class="tb-input tb-size-input" id="font-size-input" value="15" min="6" max="120" title="Tamanho da Fonte (px)">
+      <input type="number" class="tb-input tb-size-input" id="font-size-input" value="15" min="5" max="120" title="Tamanho da Fonte (px)">
       <button class="tb-btn" id="font-inc-btn" title="Aumentar Fonte">A+</button>
     </div>
 
@@ -63,16 +63,17 @@
       <button class="tb-btn" id="format-painter-btn" title="Copiar Formatação (Pincel)">🖌️</button>
     </div>
 
-    <!-- Cores -->
+    <!-- Botões Distintos: Cor do Texto & Marca-Texto -->
     <div class="toolbar-group">
-      <div class="color-picker-wrap" title="Cor do Texto">
-        <span class="color-label-a">A</span>
-        <input type="color" id="text-color-picker" value="#0f172a">
-      </div>
-      <div class="color-picker-wrap" title="Marca-Texto">
-        <span class="color-label-hl">ab</span>
-        <input type="color" id="highlight-color-picker" value="#fef08a">
-      </div>
+      <button class="tb-btn icon-only-color-btn" id="text-color-menu-btn" title="Cor do Texto">
+        <span class="text-color-icon" id="text-color-indicator">A</span>
+      </button>
+      <button class="tb-btn icon-only-color-btn" id="highlight-color-menu-btn" title="Marca-Texto">
+        <svg class="marker-svg-icon" viewBox="0 0 24 24" width="17" height="17">
+          <path fill="currentColor" d="M18.5 1.15c-.53 0-1.04.19-1.43.58l-5.81 5.82 5.65 5.65 5.82-5.81c.77-.78.77-2.04 0-2.83l-2.84-2.83c-.39-.39-.89-.58-1.39-.58zM10.3 8.5l-5.96 5.96c-.39.39-.39 1.02 0 1.41l.71.71-2.83 2.83c-.39.39-.39 1.02 0 1.41l1.41 1.41c.39.39 1.02.39 1.41 0l2.83-2.83.71.71c.39.39 1.02.39 1.41 0l5.96-5.96-5.65-5.65z"/>
+          <rect id="highlight-bar-indicator" x="2" y="20" width="20" height="3" rx="1" fill="#fef08a"/>
+        </svg>
+      </button>
     </div>
 
     <!-- Estilos Pré-Definidos -->
@@ -127,7 +128,7 @@
       <span id="sync-badge">Sincronizado</span>
       <button class="tb-btn" id="logout-btn" title="Sair da conta">Sair</button>
     </div>
-  </div>
+  </header>
 
   <!-- ================= ÁREA PRINCIPAL ================= -->
   <div id="workspace">
@@ -154,40 +155,58 @@
     </aside>
 
     <main id="editor-container">
-      <div id="page-header-area">
-        <input type="text" id="page-title-input" placeholder="Título da Página...">
+      <div class="editor-sheet md-elevation-1">
+        <div id="page-header-area">
+          <input type="text" id="page-title-input" placeholder="Título da Página...">
+        </div>
+        <div id="editor-canvas" contenteditable="true" spellcheck="true"></div>
       </div>
-      <div id="editor-canvas" contenteditable="true" spellcheck="true"></div>
     </main>
   </div>
 
-  <!-- ================= MODAL CENTRALIZADO DE EDIÇÃO ================= -->
-  <div id="edit-item-modal" class="modal-backdrop">
-    <div class="modal-box">
-      <h3 id="edit-modal-title">Editar Item</h3>
-      
-      <label class="modal-label" for="edit-item-name">Nome</label>
-      <input type="text" id="edit-item-name" class="modal-input" placeholder="Digite o nome...">
+  <!-- ================= POPOVER DE PALETA DE 6 CORES (TEXTO / MARCA-TEXTO) ================= -->
+  <div id="color-palette-popover" class="md-elevation-3">
+    <div class="palette-header">
+      <span id="palette-popover-title">Cor do Texto</span>
+      <button type="button" id="toggle-edit-palette-btn" class="mini-icon-btn" title="Editar cores pré-definidas">✎ Editar</button>
+    </div>
+    <div class="palette-grid" id="palette-swatches-grid"></div>
+    <div id="palette-actions-row" class="palette-actions-row">
+      <button type="button" id="remove-highlight-btn" class="btn-clear-hl">✕ Sem destaque</button>
+    </div>
+    <div id="palette-edit-hint" class="palette-edit-hint">
+      Clique em uma cor acima para alterá-la e salvar permanentemente.
+      <input type="color" id="hidden-palette-color-input" class="hidden-color-picker">
+    </div>
+  </div>
 
-      <div id="edit-color-group" class="modal-color-group">
+  <!-- ================= MODAL CENTRALIZADO (CRIAR CADERNO / EDITAR ITENS) ================= -->
+  <div id="item-modal" class="modal-backdrop">
+    <div class="modal-box md-elevation-3">
+      <h3 id="item-modal-title">Novo Caderno</h3>
+      
+      <label class="modal-label" for="item-modal-name">Nome</label>
+      <input type="text" id="item-modal-name" class="md-input" placeholder="Digite o nome...">
+
+      <div id="item-modal-color-group" class="modal-color-group">
         <label class="modal-label">Cor do Caderno</label>
         <div class="color-swatches" id="notebook-color-swatches">
-          <button type="button" class="swatch-btn" data-color="#2563eb" style="background:#2563eb"></button>
-          <button type="button" class="swatch-btn" data-color="#16a34a" style="background:#16a34a"></button>
-          <button type="button" class="swatch-btn" data-color="#dc2626" style="background:#dc2626"></button>
-          <button type="button" class="swatch-btn" data-color="#d97706" style="background:#d97706"></button>
-          <button type="button" class="swatch-btn" data-color="#9333ea" style="background:#9333ea"></button>
-          <button type="button" class="swatch-btn" data-color="#0891b2" style="background:#0891b2"></button>
-          <button type="button" class="swatch-btn" data-color="#475569" style="background:#475569"></button>
-          <input type="color" id="edit-item-color" value="#2563eb" title="Cor personalizada">
+          <button type="button" class="swatch-btn" data-color="#1976d2" style="background:#1976d2"></button>
+          <button type="button" class="swatch-btn" data-color="#2e7d32" style="background:#2e7d32"></button>
+          <button type="button" class="swatch-btn" data-color="#d32f2f" style="background:#d32f2f"></button>
+          <button type="button" class="swatch-btn" data-color="#ed6c02" style="background:#ed6c02"></button>
+          <button type="button" class="swatch-btn" data-color="#7b1fa2" style="background:#7b1fa2"></button>
+          <button type="button" class="swatch-btn" data-color="#00838f" style="background:#00838f"></button>
+          <button type="button" class="swatch-btn" data-color="#455a64" style="background:#455a64"></button>
+          <input type="color" id="item-modal-color" value="#1976d2" title="Cor personalizada">
         </div>
       </div>
 
       <div class="modal-footer">
-        <button type="button" id="edit-modal-delete-btn" class="btn-modal-danger">Excluir</button>
+        <button type="button" id="item-modal-delete-btn" class="btn-modal-danger">Excluir</button>
         <div class="modal-footer-right">
-          <button type="button" id="edit-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
-          <button type="button" id="edit-modal-save-btn" class="btn-modal-primary">Salvar</button>
+          <button type="button" id="item-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
+          <button type="button" id="item-modal-save-btn" class="md-btn-filled">Salvar</button>
         </div>
       </div>
     </div>
@@ -195,7 +214,7 @@
 
   <!-- ================= POPUP CENTRALIZADO DE CONFIRMAÇÃO DE EXCLUSÃO ================= -->
   <div id="confirm-delete-modal" class="modal-backdrop">
-    <div class="modal-box modal-box-sm">
+    <div class="modal-box modal-box-sm md-elevation-3">
       <h3>Confirmar Exclusão</h3>
       <p id="confirm-delete-msg" class="modal-desc">Tem certeza que deseja excluir este item?</p>
       <div class="modal-footer-right">
@@ -205,19 +224,30 @@
     </div>
   </div>
 
-  <!-- ================= MINI MENUS FLUTUANTES ================= -->
-  <div id="floating-text-menu" class="floating-menu">
+  <!-- ================= MINI MENU FLUTUANTE DE TEXTO (ARRASTÁVEL + TAMANHO) ================= -->
+  <div id="floating-text-menu" class="floating-menu md-elevation-3">
     <span class="drag-handle" id="floating-text-drag" title="Arrastar menu">⋮⋮</span>
-    <button class="tb-btn" data-cmd="bold"><b>N</b></button>
-    <button class="tb-btn" data-cmd="italic"><i>I</i></button>
-    <button class="tb-btn" data-cmd="underline"><u>S</u></button>
-    <button class="tb-btn" id="ft-case-btn">Aa</button>
-    <input type="color" id="ft-color-picker" value="#0f172a" title="Cor do Texto" class="mini-color-input">
-    <input type="color" id="ft-bg-picker" value="#fef08a" title="Marca-Texto" class="mini-color-input">
+    <button class="tb-btn" data-cmd="bold" title="Negrito"><b>N</b></button>
+    <button class="tb-btn" data-cmd="italic" title="Itálico"><i>I</i></button>
+    <button class="tb-btn" data-cmd="underline" title="Sublinhado"><u>S</u></button>
+    <button class="tb-btn" id="ft-font-dec-btn" title="Diminuir Fonte">A-</button>
+    <input type="number" class="tb-input tb-size-input" id="ft-font-size-input" value="15" min="5" max="120" title="Tamanho da Fonte (px)">
+    <button class="tb-btn" id="ft-font-inc-btn" title="Aumentar Fonte">A+</button>
+    <button class="tb-btn" id="ft-case-btn" title="Caixa Alta/Baixa">Aa</button>
+    <button class="tb-btn icon-only-color-btn" id="ft-text-color-btn" title="Cor do Texto">
+      <span class="text-color-icon" id="ft-text-color-indicator">A</span>
+    </button>
+    <button class="tb-btn icon-only-color-btn" id="ft-highlight-btn" title="Marca-Texto">
+      <svg class="marker-svg-icon" viewBox="0 0 24 24" width="16" height="16">
+        <path fill="currentColor" d="M18.5 1.15c-.53 0-1.04.19-1.43.58l-5.81 5.82 5.65 5.65 5.82-5.81c.77-.78.77-2.04 0-2.83l-2.84-2.83c-.39-.39-.89-.58-1.39-.58zM10.3 8.5l-5.96 5.96c-.39.39-.39 1.02 0 1.41l.71.71-2.83 2.83c-.39.39-.39 1.02 0 1.41l1.41 1.41c.39.39 1.02.39 1.41 0l2.83-2.83.71.71c.39.39 1.02.39 1.41 0l5.96-5.96-5.65-5.65z"/>
+        <rect id="ft-highlight-bar-indicator" x="2" y="20" width="20" height="3" rx="1" fill="#fef08a"/>
+      </svg>
+    </button>
     <button class="tb-btn" id="ft-callout-btn" title="Destacar Seleção">🔖</button>
   </div>
 
-  <div id="floating-table-menu" class="floating-menu">
+  <!-- ================= MINI MENU FLUTUANTE DE TABELA ================= -->
+  <div id="floating-table-menu" class="floating-menu md-elevation-3">
     <span class="drag-handle" id="floating-table-drag" title="Arrastar menu">⋮⋮</span>
     <button class="tb-btn" id="tbl-add-row-below">+ Linha</button>
     <button class="tb-btn" id="tbl-del-row">- Linha</button>
@@ -229,7 +259,8 @@
     <button class="tb-btn btn-danger" id="tbl-del-table">🗑️</button>
   </div>
 
-  <div id="bullet-editor-popover">
+  <!-- ================= POPOVER DE SÍMBOLO DE LISTA ================= -->
+  <div id="bullet-editor-popover" class="md-elevation-3">
     <div class="popover-header">
       <span>Editar Símbolo</span>
       <span id="close-bullet-popover" class="close-popover">✕</span>
@@ -243,7 +274,7 @@
       <button class="tb-btn bullet-sym-opt" data-sym="★">★</button>
     </div>
     <div class="popover-controls">
-      <label>Cor: <input type="color" id="bullet-color-input" value="#2563eb"></label>
+      <label>Cor: <input type="color" id="bullet-color-input" value="#1976d2"></label>
       <label>Tam: <input type="number" id="bullet-size-input" value="16" min="8" max="48" class="bullet-size-field"></label>
     </div>
   </div>
