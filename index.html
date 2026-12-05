@@ -2,683 +2,569 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Caderno Digital - Material Workspace</title>
-
-  <!-- SDK Oficial Supabase JS v2 -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
-  <!-- Fontes -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Caderno Digital - Estudos Fiscais</title>
+  <link rel="stylesheet" href="style.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;600&family=Montserrat:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-
-  <!-- Estilos Material Design -->
-  <link rel="stylesheet" href="./style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 
-  <!-- ================= TELA DE AUTENTICAÇÃO ================= -->
-  <div id="login-screen">
-    <form class="login-card md-elevation-3" id="login-form">
-      <h2>Caderno Digital</h2>
-      <p class="login-subtitle">Entre com sua conta Supabase para sincronizar</p>
-      <input type="email" id="login-email" class="md-input" placeholder="Seu e-mail" autocomplete="username" required>
-      <input type="password" id="login-password" class="md-input" placeholder="Sua senha" autocomplete="current-password" required>
-      <button type="submit" id="login-submit-btn" class="md-btn-filled">Entrar</button>
-      <div id="login-error" class="login-error-msg"></div>
-    </form>
+  <!-- TELA DE LOGIN -->
+  <div id="login-screen" class="login-overlay">
+    <div class="login-card">
+      <h2>Caderno de Estudos</h2>
+      <p>Acesse com sua conta para sincronizar suas anotações</p>
+      <form id="login-form">
+        <input type="email" id="login-email" placeholder="Seu e-mail" required />
+        <input type="password" id="login-password" placeholder="Sua senha" required />
+        <button type="submit" id="login-btn">Entrar</button>
+      </form>
+      <div id="login-error" class="error-msg"></div>
+    </div>
   </div>
 
-  <!-- ================= BARRA DE FERRAMENTAS SUPERIOR ================= -->
-  <header id="top-toolbar" class="md-elevation-1">
-    <!-- Mostrar / Ocultar Barra Lateral -->
+  <!-- BARRA SUPERIOR DE FORMATAÇÃO -->
+  <header id="top-toolbar" class="toolbar">
     <div class="toolbar-group">
-      <button type="button" class="tb-btn" id="toggle-sidebar-btn" title="Mostrar/Ocultar Cadernos">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="16" rx="2"></rect>
-          <path d="M9 4v16"></path>
-        </svg>
-      </button>
+      <button id="toggle-sidebar-btn" class="icon-btn" title="Ocultar/Exibir Painel Lateral">☰</button>
+      <button id="undo-btn" class="icon-btn" title="Desfazer (Ctrl+Z)">↩</button>
+      <button id="format-painter-btn" class="icon-btn" title="Pincel de Formatação">🖌️</button>
     </div>
 
-    <!-- Fonte e Tamanho -->
+    <div class="toolbar-divider"></div>
+
+    <!-- FONTE E TAMANHO -->
     <div class="toolbar-group">
-      <select class="tb-select" id="font-family-select" title="Fonte">
-        <option value="Aptos, Inter, sans-serif" selected>Aptos (Padrão)</option>
-        <option value="Inter, sans-serif">Inter</option>
-        <option value="Roboto, sans-serif">Roboto</option>
-        <option value="Montserrat, sans-serif">Montserrat</option>
-        <option value="Lora, serif">Lora (Serifa)</option>
-        <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+      <select id="font-family-select" class="tool-select" title="Fonte">
+        <option value="'Aptos', 'Inter', sans-serif">Aptos</option>
+        <option value="'Inter', sans-serif">Inter</option>
+        <option value="'Merriweather', serif">Merriweather</option>
+        <option value="'Roboto Mono', monospace">Roboto Mono</option>
         <option value="Arial, sans-serif">Arial</option>
-        <option value="'Times New Roman', serif">Times New Roman</option>
       </select>
 
-      <!-- Diminuir Fonte -->
-      <button type="button" class="tb-btn" id="font-dec-btn" title="Diminuir Fonte">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 18L9.5 6 15 18"></path>
-          <path d="M6 14h7"></path>
-          <path d="M16 12h5"></path>
-        </svg>
+      <div class="font-size-stepper" title="Tamanho da Fonte (5 a 120)">
+        <button type="button" id="font-dec-btn" class="stepper-btn">−</button>
+        <input type="number" id="font-size-input" value="15" min="5" max="120" />
+        <button type="button" id="font-inc-btn" class="stepper-btn">+</button>
+      </div>
+    </div>
+
+    <div class="toolbar-divider"></div>
+
+    <!-- ESTILOS BÁSICOS -->
+    <div class="toolbar-group">
+      <button class="tool-btn" data-cmd="bold" title="Negrito"><b>B</b></button>
+      <button class="tool-btn" data-cmd="italic" title="Itálico"><i>I</i></button>
+      <button class="tool-btn" data-cmd="underline" title="Sublinhado"><u>U</u></button>
+      <button id="case-toggle-btn" class="tool-btn" title="Alternar Maiúsculas / Minúsculas">Aa</button>
+    </div>
+
+    <div class="toolbar-divider"></div>
+
+    <!-- COR DO TEXTO E MARCA-TEXTO -->
+    <div class="toolbar-group">
+      <button id="text-color-menu-btn" class="icon-only-color-btn" title="Cor do Texto">
+        <span class="letter-a-icon" id="text-color-indicator">A</span>
       </button>
 
-      <input type="number" class="tb-input tb-size-input" id="font-size-input" value="15" min="5" max="120" title="Tamanho da Fonte (px)">
-
-      <!-- Aumentar Fonte -->
-      <button type="button" class="tb-btn" id="font-inc-btn" title="Aumentar Fonte">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 18L9.5 6 15 18"></path>
-          <path d="M6 14h7"></path>
-          <path d="M18.5 9.5v5M16 12h5"></path>
+      <button id="highlight-color-menu-btn" class="icon-only-color-btn" title="Marca-Texto">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m9 11-6 6v3h9l3-3"/>
+          <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
+          <rect id="highlight-bar-indicator" x="2" y="21" width="20" height="3" rx="1" fill="#fef08a" stroke="none"/>
         </svg>
       </button>
     </div>
 
-    <!-- Formatação Básica -->
+    <div class="toolbar-divider"></div>
+
+    <!-- ALINHAMENTO, ESPAÇAMENTO, RECUO E LISTAS -->
     <div class="toolbar-group">
-      <!-- Negrito -->
-      <button type="button" class="tb-btn" data-cmd="bold" title="Negrito">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M7 5h6a3.5 3.5 0 0 1 0 7H7z"></path>
-          <path d="M7 12h7a3.5 3.5 0 0 1 0 7H7z"></path>
+      <button class="tool-btn" data-align="left" title="Alinhar à Esquerda">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+      </button>
+      <button class="tool-btn" data-align="center" title="Centralizar">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+      </button>
+      <button class="tool-btn" data-align="right" title="Alinhar à Direita">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <button class="tool-btn" data-align="justify" title="Justificar Texto">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+
+      <!-- BOTÃO DE ESPAÇAMENTO ENTRE LINHAS E PARÁGRAFOS -->
+      <button id="spacing-menu-btn" class="tool-btn" title="Espaçamento entre Linhas e Parágrafos">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 4v16"/>
+          <polyline points="3 7 6 4 9 7"/>
+          <polyline points="3 17 6 20 9 17"/>
+          <line x1="12" y1="6" x2="21" y2="6"/>
+          <line x1="12" y1="12" x2="21" y2="12"/>
+          <line x1="12" y1="18" x2="21" y2="18"/>
         </svg>
       </button>
 
-      <!-- Itálico -->
-      <button type="button" class="tb-btn" data-cmd="italic" title="Itálico">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="15" y1="5" x2="9" y2="19"></line>
-          <line x1="11" y1="5" x2="18" y2="5"></line>
-          <line x1="6" y1="19" x2="13" y2="19"></line>
-        </svg>
-      </button>
+      <button id="outdent-btn" class="tool-btn" title="Diminuir Recuo (Shift+Tab)">⇤</button>
+      <button id="indent-btn" class="tool-btn" title="Aumentar Recuo (Tab)">⇥</button>
 
-      <!-- Sublinhado -->
-      <button type="button" class="tb-btn" data-cmd="underline" title="Sublinhado">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M7 5v6a5 5 0 0 0 10 0V5"></path>
-          <line x1="5" y1="19" x2="19" y2="19"></line>
-        </svg>
-      </button>
-
-      <!-- Alternar Caixa Alta / Caixa Simples -->
-      <button type="button" class="tb-btn" id="case-toggle-btn" title="Caixa Alta / Caixa Simples">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 17l4.5-10L12 17"></path>
-          <path d="M4.5 14h6"></path>
-          <circle cx="17.5" cy="14" r="3"></circle>
-          <path d="M20.5 11v6"></path>
-        </svg>
-      </button>
-
-      <!-- Pincel de Formatação -->
-      <button type="button" class="tb-btn" id="format-painter-btn" title="Copiar Formatação (Pincel)">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z"></path>
-          <path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"></path>
-        </svg>
+      <button id="list-menu-btn" class="tool-btn list-trigger-btn" title="Marcadores de Lista">
+        <span>☰</span>
+        <span class="caret-down">▾</span>
       </button>
     </div>
 
-    <!-- Cor do Texto & Marca-Texto -->
+    <div class="toolbar-divider"></div>
+
+    <!-- BOTÃO ÚNICO DE ESTILOS E BOTÃO ÚNICO DE DESTAQUE -->
     <div class="toolbar-group">
-      <button type="button" class="tb-btn icon-only-color-btn" id="text-color-menu-btn" title="Cor do Texto">
-        <span class="text-color-icon" id="text-color-indicator">A</span>
+      <button id="styles-menu-btn" class="tool-btn" title="Estilos de Texto">
+        <span>Estilos</span>
+        <span class="caret-down">▾</span>
       </button>
-      <button type="button" class="tb-btn icon-only-color-btn" id="highlight-color-menu-btn" title="Marca-Texto">
-        <svg class="marker-svg-icon" viewBox="0 0 24 24" width="17" height="17">
-          <path fill="currentColor" d="M18.5 1.15c-.53 0-1.04.19-1.43.58l-5.81 5.82 5.65 5.65 5.82-5.81c.77-.78.77-2.04 0-2.83l-2.84-2.83c-.39-.39-.89-.58-1.39-.58zM10.3 8.5l-5.96 5.96c-.39.39-.39 1.02 0 1.41l.71.71-2.83 2.83c-.39.39-.39 1.02 0 1.41l1.41 1.41c.39.39 1.02.39 1.41 0l2.83-2.83.71.71c.39.39 1.02.39 1.41 0l5.96-5.96-5.65-5.65z"/>
-          <rect id="highlight-bar-indicator" x="2" y="20" width="20" height="3" rx="1" fill="#fef08a"/>
-        </svg>
+
+      <button id="callouts-menu-btn" class="tool-btn" title="Blocos de Destaque">
+        <span>Destaque</span>
+        <span class="caret-down">▾</span>
       </button>
     </div>
 
-    <!-- Estilos & Blocos de Destaque -->
-    <div class="toolbar-group">
-      <!-- Estilos Salvos -->
-      <button type="button" class="tb-btn" id="styles-menu-btn" title="Estilos de Texto">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 7V5h16v2"></path>
-          <path d="M12 5v14"></path>
-          <path d="M9 19h6"></path>
-          <path d="M17.5 13.5l2 2-4.5 4.5H13v-2l4.5-4.5z"></path>
-        </svg>
-      </button>
+    <div class="toolbar-divider"></div>
 
-      <!-- Blocos de Destaque -->
-      <button type="button" class="tb-btn" id="callouts-menu-btn" title="Blocos de Destaque">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
-          <path d="M7 4v16" stroke-width="2.6"></path>
-          <path d="M11 9h6M11 13h4"></path>
-        </svg>
+    <!-- TABELA, ÂNCORA, LINK E ATALHOS -->
+    <div class="toolbar-group">
+      <button id="insert-table-btn" class="tool-btn" title="Inserir Tabela">
+        <span>⊞ Tabela</span>
+        <span class="caret-down">▾</span>
       </button>
+      <button id="anchor-btn" class="tool-btn" title="Criar Âncora no Texto Selecionado">⚓ Âncora</button>
+      <button id="link-btn" class="tool-btn" title="Inserir / Colar Link de Âncora">🔗 Link</button>
+      <button id="shortcuts-btn" class="tool-btn" title="Configurar Atalhos de Teclado">⌨️ Atalhos</button>
     </div>
 
-    <!-- Alinhamento e Recuo -->
-    <div class="toolbar-group">
-      <!-- Alinhar à Esquerda -->
-      <button type="button" class="tb-btn" data-align="left" title="Alinhar à Esquerda">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M4 6h16M4 10h10M4 14h14M4 18h9"></path>
-        </svg>
-      </button>
+    <div class="toolbar-spacer"></div>
 
-      <!-- Centralizar -->
-      <button type="button" class="tb-btn" data-align="center" title="Centralizar">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M4 6h16M7 10h10M5 14h14M8 18h8"></path>
-        </svg>
-      </button>
-
-      <!-- Alinhar à Direita -->
-      <button type="button" class="tb-btn" data-align="right" title="Alinhar à Direita">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M4 6h16M10 10h10M6 14h14M11 18h9"></path>
-        </svg>
-      </button>
-
-      <!-- Justificar -->
-      <button type="button" class="tb-btn" data-align="justify" title="Justificar Texto">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
-        </svg>
-      </button>
-
-      <!-- Diminuir Recuo -->
-      <button type="button" class="tb-btn" id="outdent-btn" title="Diminuir Recuo (Shift+Tab)">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M11 6h9M11 12h9M11 18h9"></path>
-          <path d="M7 9l-3 3 3 3"></path>
-        </svg>
-      </button>
-
-      <!-- Aumentar Recuo -->
-      <button type="button" class="tb-btn" id="indent-btn" title="Aumentar Recuo (Tab)">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M11 6h9M11 12h9M11 18h9"></path>
-          <path d="M4 9l3 3-3 3"></path>
-        </svg>
-      </button>
-    </div>
-
-    <!-- Lista, Tabela, Âncora & Link -->
-    <div class="toolbar-group">
-      <!-- Lista -->
-      <button type="button" class="tb-btn" id="list-menu-btn" title="Converter em Lista">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <circle cx="5" cy="7" r="1.2" fill="currentColor" stroke="none"></circle>
-          <circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
-          <circle cx="5" cy="17" r="1.2" fill="currentColor" stroke="none"></circle>
-          <path d="M9 7h11M9 12h11M9 17h11"></path>
-        </svg>
-      </button>
-
-      <!-- Tabela -->
-      <button type="button" class="tb-btn" id="insert-table-btn" title="Inserir Tabela">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="16" rx="2"></rect>
-          <path d="M3 10h18M3 15h18M9 4v16M15 4v16"></path>
-        </svg>
-      </button>
-
-      <!-- Âncora -->
-      <button type="button" class="tb-btn" id="anchor-btn" title="Criar Âncora no Texto Selecionado">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="5" r="2.5"></circle>
-          <path d="M12 7.5V20"></path>
-          <path d="M5 13c0 4 3.1 7 7 7s7-3 7-7"></path>
-          <path d="M8 11h8"></path>
-        </svg>
-      </button>
-
-      <!-- Link -->
-      <button type="button" class="tb-btn" id="link-btn" title="Inserir / Colar Link no Texto">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-        </svg>
-      </button>
-    </div>
-
-    <!-- Atalhos, Desfazer & Sincronização -->
-    <div class="toolbar-group">
-      <!-- Atalhos de Teclado -->
-      <button type="button" class="tb-btn" id="shortcuts-btn" title="Configurar Atalhos de Teclado">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="2" y="5" width="20" height="14" rx="2.5"></rect>
-          <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12.5h.01M10 12.5h.01M14 12.5h.01M18 12.5h.01M8 16h8"></path>
-        </svg>
-      </button>
-
-      <!-- Desfazer -->
-      <button type="button" class="tb-btn" id="undo-btn" title="Desfazer (Ctrl+Z)">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 14L4 9l5-5"></path>
-          <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
-        </svg>
-      </button>
-
-      <span id="sync-badge">Sincronizado</span>
+    <!-- STATUS DE SINCRONIZAÇÃO -->
+    <div class="toolbar-group sync-group">
+      <span id="sync-badge" class="sync-status">Sincronizado</span>
     </div>
   </header>
 
-  <!-- ================= ÁREA PRINCIPAL ================= -->
-  <div id="workspace">
-    <aside id="sidebar">
-      <div class="sidebar-columns">
-        <!-- Coluna 1: Cadernos com Seções expansíveis (sem ícones nas seções) -->
+  <!-- ÁREA PRINCIPAL -->
+  <div id="main-workspace">
+
+    <!-- PAINEL LATERAL ÚNICO: COLUNA 1 (CADERNOS + SEÇÕES) | COLUNA 2 (PÁGINAS) -->
+    <aside id="sidebar" class="sidebar">
+      <div class="nav-columns-wrapper">
+
+        <!-- COLUNA 1: CADERNOS E SEÇÕES EXPANSÍVEIS -->
         <div class="nav-col nav-col-notebooks">
-          <div class="nav-header">
-            <span>Cadernos</span>
-            <button type="button" class="add-mini-btn" id="add-notebook-btn" title="Novo Caderno">+</button>
+          <div class="panel-header">
+            <span>CADERNOS</span>
+            <button id="add-notebook-btn" class="small-add-btn" title="Novo Caderno">+</button>
           </div>
-          <ul class="tree-list no-section-icons" id="notebooks-tree-list"></ul>
+          <ul id="notebooks-tree-list" class="tree-list"></ul>
+
+          <!-- BOTÃO SAIR DISCRETO NO FINAL DA BARRA LATERAL -->
+          <div class="sidebar-bottom-footer">
+            <button id="logout-btn" class="discreet-logout-btn" title="Encerrar sessão">Sair</button>
+          </div>
         </div>
 
-        <!-- Coluna 2: Páginas e Subpáginas -->
+        <!-- COLUNA 2: PÁGINAS E SUBPÁGINAS -->
         <div class="nav-col nav-col-pages">
-          <div class="nav-header">
-            <span>Páginas</span>
-            <button type="button" class="add-mini-btn" id="add-page-btn" title="Nova Página">+</button>
+          <div class="panel-header">
+            <span>PÁGINAS</span>
+            <button id="add-page-btn" class="small-add-btn" title="Nova Página">+</button>
           </div>
-          <ul class="tree-list" id="pages-list"></ul>
+          <ul id="pages-list" class="tree-list"></ul>
         </div>
-      </div>
 
-      <!-- Rodapé Fixo do Menu Lateral com Botão Sair Discreto -->
-      <div class="sidebar-footer">
-        <button type="button" id="logout-btn" class="btn-sidebar-logout-discreet" title="Sair da conta">Sair</button>
       </div>
     </aside>
 
+    <!-- ÁREA DE EDIÇÃO DE TEXTO -->
     <main id="editor-container">
-      <div class="editor-sheet md-elevation-1">
-        <div id="page-header-area">
-          <input type="text" id="page-title-input" placeholder="Título da Página...">
-        </div>
-        <div id="editor-canvas" contenteditable="true" spellcheck="true"></div>
+      <div class="page-sheet">
+        <input type="text" id="page-title-input" class="page-title-input" placeholder="Título da Página..." />
+        <div id="editor-canvas" class="editor-canvas" contenteditable="true" spellcheck="true"></div>
       </div>
     </main>
+
   </div>
 
-  <!-- ================= POPOVER DE MINI-TABELA (SELEÇÃO DE LINHAS E COLUNAS) ================= -->
-  <div id="table-grid-popover" class="custom-popover md-elevation-3">
-    <div class="palette-header">
-      <span id="table-grid-label">Inserir Tabela: 0 × 0</span>
-      <span class="close-popover" id="close-table-grid-popover">✕</span>
+  <!-- BOTÃO FLUTUANTE DE RETORNO DE ÂNCORA (CANTO INFERIOR DIREITO) -->
+  <div id="anchor-return-bar" class="anchor-return-bar" style="display:none;">
+    <button type="button" id="anchor-return-btn" class="anchor-return-action">↩ Voltar ao ponto anterior</button>
+    <button type="button" id="anchor-return-close" class="anchor-return-dismiss" title="Fechar aviso">✕</button>
+  </div>
+
+  <!-- NOTIFICAÇÃO RÁPIDA (TOAST) -->
+  <div id="app-toast" class="app-toast" style="display:none;"></div>
+
+  <!-- POPOVER DE ESPAÇAMENTO ENTRE LINHAS E PARÁGRAFOS -->
+  <div id="spacing-popover" class="custom-popover spacing-popover" style="display:none;">
+    <div class="popover-header">
+      <span>Espaçamento</span>
+      <button type="button" id="close-spacing-popover" class="mini-close-btn">✕</button>
     </div>
-    <div id="table-size-grid" class="table-size-grid" role="grid" aria-label="Selecionar tamanho da tabela"></div>
+
+    <div class="spacing-section">
+      <div class="spacing-input-row">
+        <label for="line-spacing-input">Entre linhas (px):</label>
+        <input type="number" id="line-spacing-input" min="0" max="100" step="1" value="5" />
+      </div>
+      <div class="spacing-presets-row" data-spacing-target="line">
+        <button type="button" class="spacing-preset-btn" data-val="0">0</button>
+        <button type="button" class="spacing-preset-btn" data-val="3">3</button>
+        <button type="button" class="spacing-preset-btn" data-val="5">5</button>
+        <button type="button" class="spacing-preset-btn" data-val="8">8</button>
+        <button type="button" class="spacing-preset-btn" data-val="12">12</button>
+        <button type="button" class="spacing-preset-btn" data-val="18">18</button>
+      </div>
+    </div>
+
+    <div class="spacing-divider"></div>
+
+    <div class="spacing-section">
+      <div class="spacing-input-row">
+        <label for="para-spacing-input">Entre parágrafos (px):</label>
+        <input type="number" id="para-spacing-input" min="0" max="120" step="1" value="8" />
+      </div>
+      <div class="spacing-presets-row" data-spacing-target="para">
+        <button type="button" class="spacing-preset-btn" data-val="0">0</button>
+        <button type="button" class="spacing-preset-btn" data-val="3">3</button>
+        <button type="button" class="spacing-preset-btn" data-val="5">5</button>
+        <button type="button" class="spacing-preset-btn" data-val="8">8</button>
+        <button type="button" class="spacing-preset-btn" data-val="12">12</button>
+        <button type="button" class="spacing-preset-btn" data-val="18">18</button>
+      </div>
+    </div>
   </div>
 
-  <!-- ================= POPOVER DE LISTA (SÍMBOLOS + CORES PRÉ-DEFINIDAS) ================= -->
-  <div id="list-popover" class="custom-popover md-elevation-3">
-    <div class="palette-header">
+  <!-- POPOVER DE PALETA DE 6 CORES (TEXTO E MARCA-TEXTO) -->
+  <div id="color-palette-popover" class="custom-popover" style="display:none;">
+    <div class="popover-header">
+      <span id="palette-popover-title">Cor</span>
+      <button type="button" id="toggle-edit-palette-btn" class="popover-edit-toggle" title="Editar cores da paleta">✎ Editar</button>
+    </div>
+    <div id="palette-swatches-grid" class="palette-swatches-grid"></div>
+    <div id="palette-actions-row" class="palette-actions-row" style="display:none;">
+      <button type="button" id="remove-highlight-btn" class="popover-clear-btn">✕ Sem destaque</button>
+    </div>
+    <div id="palette-edit-hint" class="popover-hint" style="display:none;">Clique em um quadrado acima para alterar sua cor</div>
+    <input type="color" id="hidden-palette-color-input" style="display:none;" />
+  </div>
+
+  <!-- POPOVER DE LISTA (MAIS SÍMBOLOS + CORES DO TEXTO) -->
+  <div id="list-popover" class="custom-popover list-popover" style="display:none;">
+    <div class="popover-header">
       <span>Símbolo da Lista</span>
-      <span class="close-popover" id="close-list-popover">✕</span>
+      <button type="button" id="close-list-popover" class="mini-close-btn">✕</button>
     </div>
     <div class="list-symbols-grid">
-      <button type="button" class="tb-btn list-sym-choice" data-sym="•" title="Bolinha">•</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="◦" title="Círculo">◦</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="▪" title="Quadrado">▪</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="▸" title="Triângulo">▸</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="➤" title="Seta">➤</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="➔" title="Seta Cheia">➔</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="✔" title="Check">✔</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="✘" title="Cruz">✘</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="★" title="Estrela">★</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="◆" title="Losango">◆</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="1." title="Numérica (1., 2., 3.)">1.</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="a." title="Alfabética (a., b., c.)">a.</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="A." title="Alfabética Maiúscula (A., B., C.)">A.</button>
-      <button type="button" class="tb-btn list-sym-choice" data-sym="I." title="Romano (I., II., III.)">I.</button>
+      <button type="button" class="list-sym-choice" data-sym="•" title="Bolinha">•</button>
+      <button type="button" class="list-sym-choice" data-sym="◦" title="Círculo vazado">◦</button>
+      <button type="button" class="list-sym-choice" data-sym="▪" title="Quadrado">▪</button>
+      <button type="button" class="list-sym-choice" data-sym="▫" title="Quadrado vazado">▫</button>
+      <button type="button" class="list-sym-choice" data-sym="◆" title="Losango">◆</button>
+      <button type="button" class="list-sym-choice" data-sym="▸" title="Seta triangular">▸</button>
+      <button type="button" class="list-sym-choice" data-sym="➔" title="Seta">➔</button>
+      <button type="button" class="list-sym-choice" data-sym="✓" title="Check">✓</button>
+      <button type="button" class="list-sym-choice" data-sym="★" title="Estrela">★</button>
+      <button type="button" class="list-sym-choice" data-sym="–" title="Traço">–</button>
+      <button type="button" class="list-sym-choice" data-sym="1." title="Numérica (1, 2, 3)">1.</button>
+      <button type="button" class="list-sym-choice" data-sym="a." title="Alfabética minúscula (a, b, c)">a.</button>
+      <button type="button" class="list-sym-choice" data-sym="A." title="Alfabética maiúscula (A, B, C)">A.</button>
+      <button type="button" class="list-sym-choice" data-sym="I." title="Algarismos romanos (I, II, III)">I.</button>
     </div>
-    <div class="list-colors-section">
-      <span class="list-colors-label">Cor do Marcador</span>
-      <div class="palette-grid" id="list-preset-colors"></div>
-    </div>
+    <div class="popover-subheader">Cor do Marcador</div>
+    <div id="list-preset-colors" class="palette-swatches-grid"></div>
   </div>
 
-  <!-- ================= POPOVER DE ESTILOS (BOTÃO ÚNICO) ================= -->
-  <div id="styles-popover" class="custom-popover md-elevation-3">
-    <div class="palette-header">
+  <!-- POPOVER DE ESTILOS (BOTÃO ÚNICO) -->
+  <div id="styles-popover" class="custom-popover list-manage-popover" style="display:none;">
+    <div class="popover-header">
       <span>Estilos Salvos</span>
-      <button type="button" id="open-new-style-modal-btn" class="add-mini-btn" title="Criar Novo Estilo">+</button>
+      <button type="button" id="open-new-style-modal-btn" class="popover-plus-btn" title="Criar Novo Estilo">+</button>
     </div>
     <div id="styles-popover-list" class="popover-items-list"></div>
   </div>
 
-  <!-- ================= MODAL CRIAR / EDITAR ESTILO ================= -->
-  <div id="style-editor-modal" class="modal-backdrop">
-    <div class="modal-box md-elevation-3">
-      <h3 id="style-modal-title">Novo Estilo</h3>
-      <label class="modal-label" for="style-name-input">Nome do Estilo</label>
-      <input type="text" id="style-name-input" class="md-input" placeholder="Ex.: Título de Lei, Conceito...">
-
-      <div class="style-toggles-row">
-        <button type="button" id="style-opt-bold" class="tb-btn style-toggle-btn" title="Negrito"><b>N</b></button>
-        <button type="button" id="style-opt-italic" class="tb-btn style-toggle-btn" title="Itálico"><i>I</i></button>
-        <button type="button" id="style-opt-underline" class="tb-btn style-toggle-btn" title="Sublinhado"><u>S</u></button>
-        <label class="inline-field-label">
-          Tam:
-          <input type="number" id="style-opt-size" class="tb-input tb-size-input" value="15" min="5" max="120">
-        </label>
-        <label class="inline-field-label">
-          Cor:
-          <input type="color" id="style-opt-color" value="#1c1b1f" class="mini-color-input">
-        </label>
-      </div>
-
-      <div class="modal-footer-right">
-        <button type="button" id="style-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
-        <button type="button" id="style-modal-save-btn" class="md-btn-filled">Salvar Estilo</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= POPOVER DE DESTAQUES (BOTÃO ÚNICO) ================= -->
-  <div id="callouts-popover" class="custom-popover md-elevation-3">
-    <div class="palette-header">
-      <span>Destaques</span>
-      <button type="button" id="open-new-callout-modal-btn" class="add-mini-btn" title="Criar Novo Destaque">+</button>
+  <!-- POPOVER DE DESTAQUES (BOTÃO ÚNICO) -->
+  <div id="callouts-popover" class="custom-popover list-manage-popover" style="display:none;">
+    <div class="popover-header">
+      <span>Blocos de Destaque</span>
+      <button type="button" id="open-new-callout-modal-btn" class="popover-plus-btn" title="Criar Novo Destaque">+</button>
     </div>
     <div id="callouts-popover-list" class="popover-items-list"></div>
   </div>
 
-  <!-- ================= MODAL CRIAR / EDITAR DESTAQUE ================= -->
-  <div id="callout-editor-modal" class="modal-backdrop">
-    <div class="modal-box md-elevation-3">
-      <h3 id="callout-modal-title">Novo Destaque</h3>
-      <label class="modal-label" for="callout-name-input">Nome do Destaque</label>
-      <input type="text" id="callout-name-input" class="md-input" placeholder="Ex.: Jurisprudência STF, Atenção, Exemplo...">
-
-      <div class="callout-config-row">
-        <label class="inline-field-label">
-          Cor do Destaque:
-          <input type="color" id="callout-opt-color" value="#e3f2fd" class="mini-color-input">
-        </label>
-        <label class="checkbox-label">
-          <input type="checkbox" id="callout-opt-show-title" checked>
-          Exibir nome no canto superior esquerdo
-        </label>
-      </div>
-
-      <div class="modal-footer-right">
-        <button type="button" id="callout-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
-        <button type="button" id="callout-modal-save-btn" class="md-btn-filled">Salvar Destaque</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= POPOVER DE PALETA DE CORES (TEXTO / MARCA-TEXTO) ================= -->
-  <div id="color-palette-popover" class="custom-popover md-elevation-3">
-    <div class="palette-header">
-      <span id="palette-popover-title">Cor do Texto</span>
-      <button type="button" id="toggle-edit-palette-btn" class="mini-icon-btn" title="Editar cores pré-definidas">✎ Editar</button>
-    </div>
-    <div class="palette-grid" id="palette-swatches-grid"></div>
-    <div id="palette-actions-row" class="palette-actions-row">
-      <button type="button" id="remove-highlight-btn" class="btn-clear-hl">✕ Remover cor</button>
-    </div>
-    <div id="palette-edit-hint" class="palette-edit-hint">
-      Clique em uma cor acima para alterá-la e salvar permanentemente.
-      <input type="color" id="hidden-palette-color-input" class="hidden-color-picker">
-    </div>
-  </div>
-
-  <!-- ================= MODAL INSERIR / EDITAR LINK DE ÂNCORA ================= -->
-  <div id="link-editor-modal" class="modal-backdrop">
-    <div class="modal-box modal-box-sm md-elevation-3">
-      <h3 id="link-modal-title">Inserir Link / Âncora</h3>
-      <label class="modal-label" for="link-display-text">Texto de Exibição</label>
-      <input type="text" id="link-display-text" class="md-input" placeholder="Texto que aparecerá na página...">
-
-      <label class="modal-label" for="link-target-url">Link da Âncora ou URL</label>
-      <input type="text" id="link-target-url" class="md-input" placeholder="Cole aqui o link da âncora copiado...">
-
-      <div class="modal-footer">
-        <button type="button" id="link-modal-remove-btn" class="btn-modal-danger" style="display:none;">Remover Link</button>
-        <div class="modal-footer-right">
-          <button type="button" id="link-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
-          <button type="button" id="link-modal-save-btn" class="md-btn-filled">Aplicar Link</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= MODAL DE ATALHOS DE TECLADO ================= -->
-  <div id="shortcuts-modal" class="modal-backdrop">
-    <div class="modal-box md-elevation-3">
-      <div class="palette-header">
-        <h3>Atalhos de Teclado</h3>
-        <button type="button" id="reset-shortcuts-btn" class="mini-icon-btn" title="Restaurar Padrões">Restaurar Padrões</button>
-      </div>
-      <p class="modal-desc">Clique no campo ao lado da função e pressione a combinação desejada (ex.: Ctrl+Shift+H).</p>
-      <div id="shortcuts-list" class="shortcuts-list"></div>
-      <div class="modal-footer-right">
-        <button type="button" id="shortcuts-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
-        <button type="button" id="shortcuts-modal-save-btn" class="md-btn-filled">Salvar Atalhos</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= MODAL CENTRALIZADO (CRIAR CADERNO / EDITAR ITENS) ================= -->
-  <div id="item-modal" class="modal-backdrop">
-    <div class="modal-box md-elevation-3">
-      <h3 id="item-modal-title">Novo Caderno</h3>
-      
-      <label class="modal-label" for="item-modal-name">Nome</label>
-      <input type="text" id="item-modal-name" class="md-input" placeholder="Digite o nome...">
-
-      <div id="item-modal-color-group" class="modal-color-group">
-        <label class="modal-label">Cor do Caderno</label>
-        <div class="color-swatches" id="notebook-color-swatches">
-          <button type="button" class="swatch-btn" data-color="#1976d2" style="background:#1976d2"></button>
-          <button type="button" class="swatch-btn" data-color="#2e7d32" style="background:#2e7d32"></button>
-          <button type="button" class="swatch-btn" data-color="#d32f2f" style="background:#d32f2f"></button>
-          <button type="button" class="swatch-btn" data-color="#ed6c02" style="background:#ed6c02"></button>
-          <button type="button" class="swatch-btn" data-color="#7b1fa2" style="background:#7b1fa2"></button>
-          <button type="button" class="swatch-btn" data-color="#00838f" style="background:#00838f"></button>
-          <button type="button" class="swatch-btn" data-color="#455a64" style="background:#455a64"></button>
-          <input type="color" id="item-modal-color" value="#1976d2" title="Cor personalizada">
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" id="item-modal-delete-btn" class="btn-modal-danger">Excluir</button>
-        <div class="modal-footer-right">
-          <button type="button" id="item-modal-cancel-btn" class="btn-modal-secondary">Cancelar</button>
-          <button type="button" id="item-modal-save-btn" class="md-btn-filled">Salvar</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= POPUP CENTRALIZADO DE CONFIRMAÇÃO DE EXCLUSÃO ================= -->
-  <div id="confirm-delete-modal" class="modal-backdrop">
-    <div class="modal-box modal-box-sm md-elevation-3">
-      <h3>Confirmar Exclusão</h3>
-      <p id="confirm-delete-msg" class="modal-desc">Tem certeza que deseja excluir este item?</p>
-      <div class="modal-footer-right">
-        <button type="button" id="confirm-del-cancel-btn" class="btn-modal-secondary">Cancelar</button>
-        <button type="button" id="confirm-del-ok-btn" class="btn-modal-danger">Sim, excluir</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= MINI MENU FLUTUANTE DE TEXTO (APENAS ÍCONES MINIMALISTAS) ================= -->
-  <div id="floating-text-menu" class="floating-menu md-elevation-3">
-    <span class="drag-handle" id="floating-text-drag" title="Arrastar menu">⋮⋮</span>
-    <button type="button" class="tb-btn" data-cmd="bold" title="Negrito">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M7 5h6a3.5 3.5 0 0 1 0 7H7z"></path>
-        <path d="M7 12h7a3.5 3.5 0 0 1 0 7H7z"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" data-cmd="italic" title="Itálico">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="15" y1="5" x2="9" y2="19"></line>
-        <line x1="11" y1="5" x2="18" y2="5"></line>
-        <line x1="6" y1="19" x2="13" y2="19"></line>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" data-cmd="underline" title="Sublinhado">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M7 5v6a5 5 0 0 0 10 0V5"></path>
-        <line x1="5" y1="19" x2="19" y2="19"></line>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="ft-font-dec-btn" title="Diminuir Fonte">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 18L9.5 6 15 18"></path>
-        <path d="M6 14h7"></path>
-        <path d="M16 12h5"></path>
-      </svg>
-    </button>
-    <input type="number" class="tb-input tb-size-input" id="ft-font-size-input" value="15" min="5" max="120" title="Tamanho da Fonte (px)">
-    <button type="button" class="tb-btn" id="ft-font-inc-btn" title="Aumentar Fonte">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 18L9.5 6 15 18"></path>
-        <path d="M6 14h7"></path>
-        <path d="M18.5 9.5v5M16 12h5"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="ft-case-btn" title="Caixa Alta/Baixa">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 17l4.5-10L12 17"></path>
-        <path d="M4.5 14h6"></path>
-        <circle cx="17.5" cy="14" r="3"></circle>
-        <path d="M20.5 11v6"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn icon-only-color-btn" id="ft-text-color-btn" title="Cor do Texto">
-      <span class="text-color-icon" id="ft-text-color-indicator">A</span>
-    </button>
-    <button type="button" class="tb-btn icon-only-color-btn" id="ft-highlight-btn" title="Marca-Texto">
-      <svg class="marker-svg-icon" viewBox="0 0 24 24" width="16" height="16">
-        <path fill="currentColor" d="M18.5 1.15c-.53 0-1.04.19-1.43.58l-5.81 5.82 5.65 5.65 5.82-5.81c.77-.78.77-2.04 0-2.83l-2.84-2.83c-.39-.39-.89-.58-1.39-.58zM10.3 8.5l-5.96 5.96c-.39.39-.39 1.02 0 1.41l.71.71-2.83 2.83c-.39.39-.39 1.02 0 1.41l1.41 1.41c.39.39 1.02.39 1.41 0l2.83-2.83.71.71c.39.39 1.02.39 1.41 0l5.96-5.96-5.65-5.65z"/>
-        <rect id="ft-highlight-bar-indicator" x="2" y="20" width="20" height="3" rx="1" fill="#fef08a"/>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="ft-anchor-btn" title="Criar Âncora">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="5" r="2.5"></circle>
-        <path d="M12 7.5V20"></path>
-        <path d="M5 13c0 4 3.1 7 7 7s7-3 7-7"></path>
-        <path d="M8 11h8"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="ft-link-btn" title="Inserir Link">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-      </svg>
-    </button>
-  </div>
-
-  <!-- ================= MINI MENU FLUTUANTE DE TABELA (APENAS ÍCONES) ================= -->
-  <div id="floating-table-menu" class="floating-menu md-elevation-3">
-    <span class="drag-handle" id="floating-table-drag" title="Arrastar menu">⋮⋮</span>
-    <button type="button" class="tb-btn" id="tbl-add-row-above" title="Adicionar Linha Acima">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <rect x="3" y="11" width="18" height="10" rx="1"></rect>
-        <path d="M12 3v5M9.5 5.5h5"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="tbl-add-row-below" title="Adicionar Linha Abaixo">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <rect x="3" y="3" width="18" height="10" rx="1"></rect>
-        <path d="M12 16v5M9.5 18.5h5"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="tbl-add-col-left" title="Adicionar Coluna à Esquerda">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <rect x="11" y="3" width="10" height="18" rx="1"></rect>
-        <path d="M3 12h5M5.5 9.5v5"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="tbl-add-col-right" title="Adicionar Coluna à Direita">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <rect x="3" y="3" width="10" height="18" rx="1"></rect>
-        <path d="M16 12h5M18.5 9.5v5"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="tbl-align-left" title="Alinhar Tabela à Esquerda">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M3 4v16"></path>
-        <rect x="6" y="7" width="12" height="10" rx="1"></rect>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="tbl-align-center" title="Centralizar Tabela">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M12 3v3M12 18v3"></path>
-        <rect x="5" y="7" width="14" height="10" rx="1"></rect>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="tbl-align-right" title="Alinhar Tabela à Direita">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M21 4v16"></path>
-        <rect x="6" y="7" width="12" height="10" rx="1"></rect>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn btn-danger" id="tbl-del-row" title="Excluir Linha">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <rect x="3" y="7" width="18" height="10" rx="1"></rect>
-        <path d="M9 12h6"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn btn-danger" id="tbl-del-col" title="Excluir Coluna">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <rect x="7" y="3" width="10" height="18" rx="1"></rect>
-        <path d="M12 9v6"></path>
-      </svg>
-    </button>
-    <button type="button" class="tb-btn" id="tbl-color-trigger-btn" title="Cor de Fundo da Célula" onclick="document.getElementById('tbl-cell-bg').click()">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-        <path d="M16.56 8.94L7.62 0 6.21 1.41l2.38 2.38-5.15 5.15a1.49 1.49 0 0 0 0 2.12l5.5 5.5c.29.29.68.44 1.06.44s.77-.15 1.06-.44l5.5-5.5c.59-.58.59-1.53 0-2.12zM5.21 10L10 5.21 14.79 10H5.21zM19 11.5s-2 2.17-2 3.5c0 1.1.9 2 2 2s2-.9 2-2c0-1.33-2-3.5-2-3.5z"></path>
-      </svg>
-    </button>
-    <input type="color" id="tbl-cell-bg" value="#ffffff" class="hidden-color-picker">
-    <button type="button" class="tb-btn btn-danger" id="tbl-del-table" title="Excluir Tabela">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"></path>
-      </svg>
-    </button>
-  </div>
-
-  <!-- ================= POPOVER DE SÍMBOLO DE LISTA (EDIÇÃO EM LOTE) ================= -->
-  <div id="bullet-editor-popover" class="custom-popover md-elevation-3">
+  <!-- POPOVER DE GRADE INTERATIVA PARA INSERIR TABELA -->
+  <div id="table-grid-popover" class="custom-popover table-grid-popover" style="display:none;">
     <div class="popover-header">
-      <span id="bullet-popover-title">Editar Símbolo</span>
-      <span id="close-bullet-popover" class="close-popover">✕</span>
+      <span id="table-grid-label">Inserir Tabela: 0 × 0</span>
+      <button type="button" id="close-table-grid-popover" class="mini-close-btn">✕</button>
     </div>
-    <div class="popover-symbols">
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="•">•</button>
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="◦">◦</button>
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="▪">▪</button>
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="▸">▸</button>
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="➤">➤</button>
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="✔">✔</button>
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="★">★</button>
-      <button type="button" class="tb-btn bullet-sym-opt" data-sym="◆">◆</button>
-    </div>
-    <div class="popover-controls">
-      <label class="inline-field-label">Cor: <input type="color" id="bullet-color-input" value="#1976d2" class="mini-color-input"></label>
-      <label class="inline-field-label">Tam: <input type="number" id="bullet-size-input" value="15" min="8" max="48" class="tb-input bullet-size-field"></label>
+    <div id="table-size-grid" class="table-size-grid"></div>
+  </div>
+
+  <!-- MODAL DE CRIAR / EDITAR ESTILO -->
+  <div id="style-editor-modal" class="modal-overlay">
+    <div class="modal-box">
+      <h3 id="style-modal-title">Novo Estilo</h3>
+      <div class="modal-field">
+        <label for="style-name-input">Nome do Estilo</label>
+        <input type="text" id="style-name-input" placeholder="Ex: Título Artigo, Jurisprudência..." />
+      </div>
+      <div class="modal-field">
+        <label>Formatação</label>
+        <div class="style-toggles-row">
+          <button type="button" id="style-opt-bold" class="toggle-pill-btn"><b>B</b> Negrito</button>
+          <button type="button" id="style-opt-italic" class="toggle-pill-btn"><i>I</i> Itálico</button>
+          <button type="button" id="style-opt-underline" class="toggle-pill-btn"><u>U</u> Sublinhado</button>
+        </div>
+      </div>
+      <div class="modal-row-2col">
+        <div class="modal-field">
+          <label for="style-opt-size">Tamanho (px)</label>
+          <input type="number" id="style-opt-size" value="15" min="5" max="120" />
+        </div>
+        <div class="modal-field">
+          <label for="style-opt-color">Cor do Texto</label>
+          <input type="color" id="style-opt-color" value="#1c1b1f" class="color-picker-full" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <div class="modal-actions-right" style="margin-left:auto;">
+          <button type="button" id="style-modal-cancel-btn" class="btn-secondary">Cancelar</button>
+          <button type="button" id="style-modal-save-btn" class="btn-primary">Salvar Estilo</button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- ================= BOTÃO FLUTUANTE DE RETORNO DE ÂNCORA (CANTO INFERIOR DIREITO) ================= -->
-  <div id="anchor-return-bar" class="anchor-return-bar md-elevation-3" style="display:none;">
-    <button type="button" id="anchor-return-btn" class="anchor-return-btn" title="Voltar ao local anterior">↩ Voltar ao ponto anterior</button>
-    <button type="button" id="anchor-return-close" class="anchor-return-close" title="Fechar aviso">✕</button>
+  <!-- MODAL DE CRIAR / EDITAR DESTAQUE -->
+  <div id="callout-editor-modal" class="modal-overlay">
+    <div class="modal-box">
+      <h3 id="callout-modal-title">Novo Destaque</h3>
+      <div class="modal-field">
+        <label for="callout-name-input">Título / Rótulo do Destaque</label>
+        <input type="text" id="callout-name-input" placeholder="Ex: Atenção, Súmula, Pegadinha..." />
+      </div>
+      <div class="modal-field">
+        <label for="callout-opt-color">Cor de Fundo</label>
+        <input type="color" id="callout-opt-color" value="#e3f2fd" class="color-picker-full" />
+      </div>
+      <div class="modal-field checkbox-field">
+        <label class="checkbox-label">
+          <input type="checkbox" id="callout-opt-show-title" checked />
+          <span>Exibir título no canto superior esquerdo (em tom mais escuro)</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <div class="modal-actions-right" style="margin-left:auto;">
+          <button type="button" id="callout-modal-cancel-btn" class="btn-secondary">Cancelar</button>
+          <button type="button" id="callout-modal-save-btn" class="btn-primary">Salvar Destaque</button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- ================= TOAST DE NOTIFICAÇÃO RÁPIDA ================= -->
-  <div id="app-toast" class="app-toast md-elevation-3" style="display:none;"></div>
+  <!-- MODAL DE INSERIR / EDITAR LINK -->
+  <div id="link-editor-modal" class="modal-overlay">
+    <div class="modal-box">
+      <h3 id="link-modal-title">Inserir Link / Âncora</h3>
+      <div class="modal-field">
+        <label for="link-display-text">Texto de Exibição</label>
+        <input type="text" id="link-display-text" placeholder="Ex: Ver resumo de ICMS..." />
+      </div>
+      <div class="modal-field">
+        <label for="link-target-url">Destino (Link da Âncora copiada ou URL)</label>
+        <input type="text" id="link-target-url" placeholder="Cole aqui o link da âncora (#anchor:...)" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="link-modal-remove-btn" class="btn-danger" style="display:none;">Remover Link</button>
+        <div class="modal-actions-right" style="margin-left:auto;">
+          <button type="button" id="link-modal-cancel-btn" class="btn-secondary">Cancelar</button>
+          <button type="button" id="link-modal-save-btn" class="btn-primary">Aplicar</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
-  <script src="./app.js"></script>
+  <!-- MODAL DE CONFIGURAÇÃO DE ATALHOS DE TECLADO -->
+  <div id="shortcuts-modal" class="modal-overlay">
+    <div class="modal-box modal-box-wide">
+      <h3>Atalhos de Teclado Personalizáveis</h3>
+      <p class="modal-subtitle">Clique no campo ao lado da função e pressione a combinação de teclas desejada.</p>
+      <div id="shortcuts-list" class="shortcuts-list"></div>
+      <div class="modal-actions">
+        <button type="button" id="reset-shortcuts-btn" class="btn-secondary">Restaurar Padrão</button>
+        <div class="modal-actions-right" style="margin-left:auto;">
+          <button type="button" id="shortcuts-modal-cancel-btn" class="btn-secondary">Cancelar</button>
+          <button type="button" id="shortcuts-modal-save-btn" class="btn-primary">Salvar Atalhos</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CENTRALIZADO: CRIAR CADERNO E EDITAR / EXCLUIR -->
+  <div id="item-modal" class="modal-overlay">
+    <div class="modal-box">
+      <h3 id="item-modal-title">Editar Item</h3>
+
+      <div class="modal-field">
+        <label for="item-modal-name">Nome</label>
+        <input type="text" id="item-modal-name" placeholder="Digite o nome..." />
+      </div>
+
+      <div class="modal-field" id="item-modal-color-group">
+        <label>Cor do Caderno</label>
+        <div class="color-swatches-row" id="notebook-color-swatches">
+          <button type="button" class="swatch-btn" data-color="#1976d2" style="background:#1976d2;" title="Azul"></button>
+          <button type="button" class="swatch-btn" data-color="#2e7d32" style="background:#2e7d32;" title="Verde"></button>
+          <button type="button" class="swatch-btn" data-color="#d32f2f" style="background:#d32f2f;" title="Vermelho"></button>
+          <button type="button" class="swatch-btn" data-color="#ed6c02" style="background:#ed6c02;" title="Laranja"></button>
+          <button type="button" class="swatch-btn" data-color="#7b1fa2" style="background:#7b1fa2;" title="Roxo"></button>
+          <button type="button" class="swatch-btn" data-color="#00838f" style="background:#00838f;" title="Ciano"></button>
+          <button type="button" class="swatch-btn" data-color="#c2185b" style="background:#c2185b;" title="Rosa"></button>
+          <button type="button" class="swatch-btn" data-color="#455a64" style="background:#455a64;" title="Cinza Ardósia"></button>
+        </div>
+        <div class="custom-color-line">
+          <span>Ou cor personalizada:</span>
+          <input type="color" id="item-modal-color" value="#1976d2" />
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="item-modal-delete-btn" class="btn-danger">Excluir</button>
+        <div class="modal-actions-right">
+          <button type="button" id="item-modal-cancel-btn" class="btn-secondary">Cancelar</button>
+          <button type="button" id="item-modal-save-btn" class="btn-primary">Salvar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE CONFIRMAÇÃO DE EXCLUSÃO -->
+  <div id="confirm-delete-modal" class="modal-overlay">
+    <div class="modal-box modal-box-sm">
+      <h3>Confirmar Exclusão</h3>
+      <p id="confirm-delete-msg">Deseja realmente excluir este item?</p>
+      <div class="modal-actions" style="justify-content: flex-end;">
+        <button type="button" id="confirm-del-cancel-btn" class="btn-secondary">Cancelar</button>
+        <button type="button" id="confirm-del-ok-btn" class="btn-danger">Sim, excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MINI MENU FLUTUANTE DE TEXTO -->
+  <div id="floating-text-menu" class="floating-menu" style="display:none;">
+    <span class="drag-handle" id="floating-text-drag" title="Arrastar menu">⠿</span>
+    <button class="ft-btn" data-cmd="bold" title="Negrito"><b>B</b></button>
+    <button class="ft-btn" data-cmd="italic" title="Itálico"><i>I</i></button>
+    <button class="ft-btn" data-cmd="underline" title="Sublinhado"><u>U</u></button>
+    <button class="ft-btn" id="ft-case-btn" title="Maiúsculas / Minúsculas">Aa</button>
+
+    <div class="font-size-stepper compact">
+      <button type="button" id="ft-font-dec-btn" class="stepper-btn">−</button>
+      <input type="number" id="ft-font-size-input" value="15" min="5" max="120" />
+      <button type="button" id="ft-font-inc-btn" class="stepper-btn">+</button>
+    </div>
+
+    <button id="ft-text-color-btn" class="icon-only-color-btn compact" title="Cor do Texto">
+      <span class="letter-a-icon" id="ft-text-color-indicator">A</span>
+    </button>
+
+    <button id="ft-highlight-btn" class="icon-only-color-btn compact" title="Marca-Texto">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m9 11-6 6v3h9l3-3"/>
+        <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
+        <rect id="ft-highlight-bar-indicator" x="2" y="21" width="20" height="3" rx="1" fill="#fef08a" stroke="none"/>
+      </svg>
+    </button>
+
+    <button class="ft-btn" id="ft-anchor-btn" title="Criar Âncora">⚓</button>
+    <button class="ft-btn" id="ft-link-btn" title="Inserir Link">🔗</button>
+  </div>
+
+  <!-- MINI MENU FLUTUANTE DE TABELA (APENAS ÍCONES) -->
+  <div id="floating-table-menu" class="floating-menu" style="display:none;">
+    <span class="drag-handle" id="floating-table-drag" title="Arrastar menu">⠿</span>
+
+    <button id="tbl-align-left" class="ft-icon-btn" title="Alinhar Tabela à Esquerda">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><rect x="3" y="10" width="11" height="8" rx="1"/></svg>
+    </button>
+    <button id="tbl-align-center" class="ft-icon-btn" title="Centralizar Tabela">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><rect x="6.5" y="10" width="11" height="8" rx="1"/></svg>
+    </button>
+    <button id="tbl-align-right" class="ft-icon-btn" title="Alinhar Tabela à Direita">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><rect x="10" y="10" width="11" height="8" rx="1"/></svg>
+    </button>
+
+    <span class="ft-sep"></span>
+
+    <button id="tbl-add-row-above" class="ft-icon-btn" title="Inserir Linha Acima">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="9" rx="1"/><path d="M12 3v5M9.5 5.5h5"/></svg>
+    </button>
+    <button id="tbl-add-row-below" class="ft-icon-btn" title="Inserir Linha Abaixo">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="9" rx="1"/><path d="M12 16v5M9.5 18.5h5"/></svg>
+    </button>
+    <button id="tbl-add-col-left" class="ft-icon-btn" title="Inserir Coluna à Esquerda">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="11" y="3" width="9" height="18" rx="1"/><path d="M3 12h5M5.5 9.5v5"/></svg>
+    </button>
+    <button id="tbl-add-col-right" class="ft-icon-btn" title="Inserir Coluna à Direita">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="9" height="18" rx="1"/><path d="M16 12h5M18.5 9.5v5"/></svg>
+    </button>
+
+    <span class="ft-sep"></span>
+
+    <button id="tbl-del-row" class="ft-icon-btn danger-icon" title="Excluir Linha">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="8" rx="1"/><path d="M10 10l4 4M14 10l-4 4"/></svg>
+    </button>
+    <button id="tbl-del-col" class="ft-icon-btn danger-icon" title="Excluir Coluna">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="3" width="8" height="18" rx="1"/><path d="M10 10l4 4M14 10l-4 4"/></svg>
+    </button>
+
+    <label class="ft-color-icon-label" title="Cor de Fundo da Célula">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg>
+      <input type="color" id="tbl-cell-bg" value="#fff9c4" />
+    </label>
+
+    <button id="tbl-del-table" class="ft-icon-btn danger-icon" title="Excluir Tabela Inteira">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+    </button>
+  </div>
+
+  <!-- POPOVER DE EDIÇÃO DO SÍMBOLO DA LISTA (ARRASTÁVEL) -->
+  <div id="bullet-editor-popover" class="floating-menu bullet-popover" style="display:none;">
+    <div class="bullet-popover-top">
+      <span class="drag-handle" id="bullet-popover-drag" title="Arrastar menu">⠿</span>
+      <span id="bullet-popover-title" class="bullet-pop-label">Editar Símbolo</span>
+      <button id="close-bullet-popover" class="mini-close-btn">✕</button>
+    </div>
+    <div class="bullet-symbols-row">
+      <button class="bullet-sym-opt" data-sym="•">•</button>
+      <button class="bullet-sym-opt" data-sym="◦">◦</button>
+      <button class="bullet-sym-opt" data-sym="▪">▪</button>
+      <button class="bullet-sym-opt" data-sym="◆">◆</button>
+      <button class="bullet-sym-opt" data-sym="▸">▸</button>
+      <button class="bullet-sym-opt" data-sym="➔">➔</button>
+      <button class="bullet-sym-opt" data-sym="✓">✓</button>
+      <button class="bullet-sym-opt" data-sym="★">★</button>
+      <button class="bullet-sym-opt" data-sym="–">–</button>
+    </div>
+    <div class="bullet-controls-row">
+      <label>Cor: <input type="color" id="bullet-color-input" value="#1976d2" /></label>
+      <label>Tam: <input type="number" id="bullet-size-input" value="15" min="8" max="48" />px</label>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>
