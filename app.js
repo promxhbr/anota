@@ -91,9 +91,13 @@ let isDraggingCells = false;
 let activeBulletEl = null;
 let selectedBullets = [];
 
+// Controle do Menu Flutuante de Imagem
+let activeImageWrapper = null;
+
 const syncBadge = document.getElementById('sync-badge');
 const editorCanvas = document.getElementById('editor-canvas');
 const bulletPopover = document.getElementById('bullet-editor-popover');
+const floatingImageMenu = document.getElementById('floating-image-menu');
 
 function setSyncStatus(status, text) {
   if (!syncBadge) return;
@@ -3135,7 +3139,7 @@ document.getElementById('tbl-del-table')?.addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   COLAGEM INTELIGENTE E IMAGENS: REDIMENSIONAMENTO UNIVERSAL E EXCLUSÃO POR TECLA
+   COLAGEM INTELIGENTE E IMAGENS: REDIMENSIONAMENTO, MENU FLUTUANTE E EXCLUSÃO
    ========================================================================== */
 function sanitizePastedHtml(rawHtml) {
   const parser = new DOMParser();
@@ -3239,7 +3243,7 @@ function wrapExistingImgElement(img) {
   }
 
   const wrapper = document.createElement('div');
-  wrapper.className = 'resizable-img-wrapper';
+  wrapper.className = 'resizable-img-wrapper align-left';
   wrapper.contentEditable = 'false';
 
   const currentWidth =
@@ -3264,7 +3268,7 @@ function wrapExistingImgElement(img) {
 
 function createResizableImage(src) {
   const wrapper = document.createElement('div');
-  wrapper.className = 'resizable-img-wrapper';
+  wrapper.className = 'resizable-img-wrapper align-left';
   wrapper.contentEditable = 'false';
   wrapper.style.width = '360px';
 
@@ -3278,8 +3282,23 @@ function createResizableImage(src) {
   insertNodeAtCursor(wrapper);
 }
 
+function showImageMenu(wrapper) {
+  if (!floatingImageMenu || !wrapper) return;
+  activeImageWrapper = wrapper;
+  const rect = wrapper.getBoundingClientRect();
+  floatingImageMenu.style.display = 'flex';
+  floatingImageMenu.style.top = Math.max(52, rect.top - 44) + 'px';
+  floatingImageMenu.style.left = Math.max(16, rect.left) + 'px';
+}
+
+function hideImageMenu() {
+  if (floatingImageMenu) floatingImageMenu.style.display = 'none';
+  activeImageWrapper = null;
+}
+
 function clearImageSelections() {
   document.querySelectorAll('.resizable-img-wrapper.selected').forEach(w => w.classList.remove('selected'));
+  hideImageMenu();
 }
 
 function setupImageResizer(wrapper) {
@@ -3296,6 +3315,7 @@ editorCanvas.addEventListener('mousedown', (e) => {
     pushUndoState();
     clearImageSelections();
     wrapper.classList.add('selected');
+    showImageMenu(wrapper);
 
     const startX = e.clientX;
     const startWidth = wrapper.offsetWidth;
@@ -3304,6 +3324,7 @@ editorCanvas.addEventListener('mousedown', (e) => {
     function onMouseMove(moveEvent) {
       const delta = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
       wrapper.style.width = Math.max(60, startWidth + delta) + 'px';
+      showImageMenu(wrapper);
     }
     function onMouseUp() {
       document.removeEventListener('mousemove', onMouseMove);
@@ -3331,15 +3352,69 @@ editorCanvas.addEventListener('mousedown', (e) => {
       ensureImageHandles(targetWrapper);
       clearImageSelections();
       targetWrapper.classList.add('selected');
+      showImageMenu(targetWrapper);
       window.getSelection()?.removeAllRanges();
     }
   }
 }, true);
 
 document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('.resizable-img-wrapper') && e.target.tagName !== 'IMG') {
+  if (!e.target.closest('.resizable-img-wrapper') &&
+      e.target.tagName !== 'IMG' &&
+      !e.target.closest('#floating-image-menu')) {
     clearImageSelections();
   }
+});
+
+function setActiveImageAlignment(align) {
+  const target = activeImageWrapper || editorCanvas.querySelector('.resizable-img-wrapper.selected');
+  if (!target) return;
+
+  pushUndoState();
+  target.classList.remove('align-left', 'align-center', 'align-right');
+  target.classList.add('align-' + align);
+
+  if (align === 'center') {
+    target.style.marginLeft = 'auto';
+    target.style.marginRight = 'auto';
+  } else if (align === 'right') {
+    target.style.marginLeft = 'auto';
+    target.style.marginRight = '0';
+  } else {
+    target.style.marginLeft = '0';
+    target.style.marginRight = 'auto';
+  }
+
+  showImageMenu(target);
+  recordPostActionState();
+  scheduleAutoSave();
+}
+
+document.getElementById('img-align-left')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveImageAlignment('left');
+});
+
+document.getElementById('img-align-center')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveImageAlignment('center');
+});
+
+document.getElementById('img-align-right')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveImageAlignment('right');
+});
+
+document.getElementById('img-delete-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const target = activeImageWrapper || editorCanvas.querySelector('.resizable-img-wrapper.selected');
+  if (!target) return;
+
+  pushUndoState();
+  target.remove();
+  hideImageMenu();
+  recordPostActionState();
+  scheduleAutoSave();
 });
 
 document.addEventListener('keydown', (e) => {
@@ -3355,6 +3430,7 @@ document.addEventListener('keydown', (e) => {
   e.stopPropagation();
   pushUndoState();
   selectedImgWrapper.remove();
+  hideImageMenu();
   recordPostActionState();
   scheduleAutoSave();
 }, true);
@@ -3403,6 +3479,7 @@ function makeMenuDraggable(menuEl, handleEl) {
 makeMenuDraggable(document.getElementById('floating-text-menu'), document.getElementById('floating-text-drag'));
 makeMenuDraggable(document.getElementById('floating-table-menu'), document.getElementById('floating-table-drag'));
 makeMenuDraggable(bulletPopover, document.getElementById('bullet-popover-drag'));
+makeMenuDraggable(floatingImageMenu, document.getElementById('floating-image-drag'));
 
 function migrateLegacyListItems() {
   editorCanvas.querySelectorAll('ul.custom-list li').forEach(li => {
