@@ -2010,6 +2010,47 @@ function clearBulletSelections() {
   activeBulletEl = null;
 }
 
+function openBulletEditorForMarker(bulletEl) {
+  if (!bulletEl || !bulletPopover) return;
+
+  const parentUl = bulletEl.closest('ul.custom-list');
+  const currentLi = bulletEl.closest('li');
+  const currentLevel = currentLi ? (parseInt(currentLi.dataset.level || '0', 10) || 0) : 0;
+
+  if (activeBulletEl === bulletEl && selectedBullets.length === 1 && parentUl) {
+    const sameLevelBullets = [];
+    parentUl.querySelectorAll('li').forEach(itemLi => {
+      const itemLvl = parseInt(itemLi.dataset.level || '0', 10) || 0;
+      if (itemLvl === currentLevel) {
+        const b = itemLi.querySelector('.list-bullet-marker');
+        if (b) sameLevelBullets.push(b);
+      }
+    });
+    selectedBullets = sameLevelBullets;
+    selectedBullets.forEach(b => b.classList.add('bullet-selected'));
+    const titleEl = document.getElementById('bullet-popover-title');
+    if (titleEl) titleEl.textContent = `Nível ${currentLevel + 1} (${selectedBullets.length})`;
+  } else {
+    clearBulletSelections();
+    activeBulletEl = bulletEl;
+    bulletEl.classList.add('bullet-selected');
+    selectedBullets = [bulletEl];
+    const titleEl = document.getElementById('bullet-popover-title');
+    if (titleEl) titleEl.textContent = 'Editar Símbolo';
+  }
+
+  closeAllPopovers();
+  const rect = bulletEl.getBoundingClientRect();
+  bulletPopover.style.display = 'flex';
+  bulletPopover.style.top = Math.min(window.innerHeight - 140, rect.bottom + 4) + 'px';
+  bulletPopover.style.left = Math.min(window.innerWidth - 240, Math.max(10, rect.left)) + 'px';
+
+  const colorInp = document.getElementById('bullet-color-input');
+  const sizeInp = document.getElementById('bullet-size-input');
+  if (colorInp) colorInp.value = rgbToHex(bulletEl.style.color || activeListColor || '#1976d2');
+  if (sizeInp) sizeInp.value = parseInt(bulletEl.style.fontSize || '15', 10) || 15;
+}
+
 document.getElementById('close-bullet-popover')?.addEventListener('click', () => {
   bulletPopover.style.display = 'none';
   clearBulletSelections();
@@ -3365,6 +3406,20 @@ function getOrderedMarkerForIndex(olEl, indexZeroBased) {
   return `${num}.`;
 }
 
+function extractCleanItemHtmlFromLi(liEl) {
+  const clone = liEl.cloneNode(true);
+  clone.querySelectorAll('ul, ol, .list-bullet-marker').forEach(el => el.remove());
+
+  const children = Array.from(clone.childNodes).filter(n => {
+    return !(n.nodeType === 3 && !n.textContent.trim());
+  });
+  if (children.length === 1 && children[0].nodeType === 1 && ['P', 'DIV'].includes(children[0].tagName)) {
+    return children[0].innerHTML.trim() || '<br>';
+  }
+
+  return clone.innerHTML.trim() || '<br>';
+}
+
 function normalizeExternalListsInDoc(doc) {
   const allLists = Array.from(doc.querySelectorAll('ul, ol')).reverse();
 
@@ -3386,7 +3441,7 @@ function normalizeExternalListsInDoc(doc) {
       const nestedList = child.querySelector(':scope > ul, :scope > ol');
       if (nestedList) nestedList.remove();
 
-      const innerHtml = child.innerHTML.trim();
+      const innerHtml = extractCleanItemHtmlFromLi(child);
       const markerText = isOrdered
         ? getOrderedMarkerForIndex(listEl, itemIndex)
         : '•';
@@ -3404,7 +3459,7 @@ function normalizeExternalListsInDoc(doc) {
 
       const contentSpan = doc.createElement('span');
       contentSpan.className = 'list-item-content';
-      contentSpan.innerHTML = innerHtml || '<br>';
+      contentSpan.innerHTML = innerHtml;
 
       li.appendChild(bullet);
       li.appendChild(contentSpan);
@@ -3711,6 +3766,14 @@ function setupImageResizer(wrapper) {
 }
 
 editorCanvas.addEventListener('mousedown', (e) => {
+  const bullet = e.target.closest('.list-bullet-marker');
+  if (bullet) {
+    e.preventDefault();
+    e.stopPropagation();
+    openBulletEditorForMarker(bullet);
+    return;
+  }
+
   const handle = e.target.closest('.img-handle');
   if (handle) {
     const wrapper = handle.closest('.resizable-img-wrapper');
@@ -4063,42 +4126,6 @@ function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
   editorCanvas.querySelectorAll('.callout-box').forEach(setupCalloutInteractions);
   migrateLegacyListItems();
-
-  editorCanvas.querySelectorAll('.list-bullet-marker').forEach(bullet => {
-    bullet.onclick = (e) => {
-      e.stopPropagation();
-      const parentUl = bullet.closest('ul.custom-list');
-      const currentLi = bullet.closest('li');
-      const currentLevel = currentLi ? (parseInt(currentLi.dataset.level || '0', 10) || 0) : 0;
-
-      if (activeBulletEl === bullet && selectedBullets.length === 1 && parentUl) {
-        const sameLevelBullets = [];
-        parentUl.querySelectorAll('li').forEach(itemLi => {
-          const itemLvl = parseInt(itemLi.dataset.level || '0', 10) || 0;
-          if (itemLvl === currentLevel) {
-            const b = itemLi.querySelector('.list-bullet-marker');
-            if (b) sameLevelBullets.push(b);
-          }
-        });
-        selectedBullets = sameLevelBullets;
-        selectedBullets.forEach(b => b.classList.add('bullet-selected'));
-        document.getElementById('bullet-popover-title').textContent = `Nível ${currentLevel + 1} (${selectedBullets.length})`;
-      } else {
-        clearBulletSelections();
-        activeBulletEl = bullet;
-        bullet.classList.add('bullet-selected');
-        selectedBullets = [bullet];
-        document.getElementById('bullet-popover-title').textContent = 'Editar Símbolo';
-      }
-
-      const rect = bullet.getBoundingClientRect();
-      bulletPopover.style.display = 'flex';
-      bulletPopover.style.top = (rect.bottom + 4) + 'px';
-      bulletPopover.style.left = rect.left + 'px';
-      document.getElementById('bullet-color-input').value = rgbToHex(bullet.style.color || '#1976d2');
-      document.getElementById('bullet-size-input').value = parseInt(bullet.style.fontSize || '15', 10);
-    };
-  });
 }
 
 // Fecha popovers ao clicar fora
