@@ -1547,3 +1547,12 @@ ul.custom-list li {
     padding: 24px 20px;
   }
 }
+ul.custom-list li {
+  display: flex;
+  align-items: baseline;
+}
+
+.list-item-content {
+  flex: 1;
+  min-width: 0;
+}
