@@ -26,12 +26,18 @@
     </div>
   </div>
 
-  <!-- BARRA SUPERIOR DE FORMATAÇÃO -->
+  <!-- BARRA SUPERIOR DE FORMATAÇÃO (ÍCONES MINIMALISTAS, SEM ROLAGEM) -->
   <header id="top-toolbar" class="toolbar">
     <div class="toolbar-group">
-      <button id="toggle-sidebar-btn" class="icon-btn" title="Ocultar/Exibir Painel Lateral">☰</button>
-      <button id="undo-btn" class="icon-btn" title="Desfazer (Ctrl+Z)">↩</button>
-      <button id="format-painter-btn" class="icon-btn" title="Pincel de Formatação">🖌️</button>
+      <button id="toggle-sidebar-btn" class="icon-btn" title="Ocultar/Exibir Painel Lateral">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <button id="undo-btn" class="icon-btn" title="Desfazer (Ctrl+Z)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+      </button>
+      <button id="format-painter-btn" class="icon-btn" title="Pincel de Formatação">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z"/><path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"/><path d="M14.5 17.5 4.5 15"/></svg>
+      </button>
     </div>
 
     <div class="toolbar-divider"></div>
@@ -72,7 +78,7 @@
       </button>
 
       <button id="highlight-color-menu-btn" class="icon-only-color-btn" title="Marca-Texto">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m9 11-6 6v3h9l3-3"/>
           <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
           <rect id="highlight-bar-indicator" x="2" y="21" width="20" height="3" rx="1" fill="#fef08a" stroke="none"/>
@@ -85,21 +91,21 @@
     <!-- ALINHAMENTO, ESPAÇAMENTO, RECUO E LISTAS -->
     <div class="toolbar-group">
       <button class="tool-btn" data-align="left" title="Alinhar à Esquerda">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
       </button>
       <button class="tool-btn" data-align="center" title="Centralizar">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
       </button>
       <button class="tool-btn" data-align="right" title="Alinhar à Direita">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
       </button>
       <button class="tool-btn" data-align="justify" title="Justificar Texto">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
 
-      <!-- BOTÃO DE ESPAÇAMENTO ENTRE LINHAS E PARÁGRAFOS -->
+      <!-- ESPAÇAMENTO ENTRE LINHAS E PARÁGRAFOS -->
       <button id="spacing-menu-btn" class="tool-btn" title="Espaçamento entre Linhas e Parágrafos">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 4v16"/>
           <polyline points="3 7 6 4 9 7"/>
           <polyline points="3 17 6 20 9 17"/>
@@ -109,11 +115,15 @@
         </svg>
       </button>
 
-      <button id="outdent-btn" class="tool-btn" title="Diminuir Recuo (Shift+Tab)">⇤</button>
-      <button id="indent-btn" class="tool-btn" title="Aumentar Recuo (Tab)">⇥</button>
+      <button id="outdent-btn" class="tool-btn" title="Diminuir Recuo (Shift+Tab)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 8 3 12 7 16"/><line x1="21" y1="12" x2="11" y2="12"/><line x1="21" y1="6" x2="11" y2="6"/><line x1="21" y1="18" x2="11" y2="18"/></svg>
+      </button>
+      <button id="indent-btn" class="tool-btn" title="Aumentar Recuo / Subnível (Tab)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8 7 12 3 16"/><line x1="21" y1="12" x2="11" y2="12"/><line x1="21" y1="6" x2="11" y2="6"/><line x1="21" y1="18" x2="11" y2="18"/></svg>
+      </button>
 
       <button id="list-menu-btn" class="tool-btn list-trigger-btn" title="Marcadores de Lista">
-        <span>☰</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
         <span class="caret-down">▾</span>
       </button>
     </div>
@@ -135,15 +145,21 @@
 
     <div class="toolbar-divider"></div>
 
-    <!-- TABELA, ÂNCORA, LINK E ATALHOS -->
+    <!-- TABELA, ÂNCORA, LINK E ATALHOS (ÍCONES MINIMALISTAS) -->
     <div class="toolbar-group">
       <button id="insert-table-btn" class="tool-btn" title="Inserir Tabela">
-        <span>⊞ Tabela</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
         <span class="caret-down">▾</span>
       </button>
-      <button id="anchor-btn" class="tool-btn" title="Criar Âncora no Texto Selecionado">⚓ Âncora</button>
-      <button id="link-btn" class="tool-btn" title="Inserir / Colar Link de Âncora">🔗 Link</button>
-      <button id="shortcuts-btn" class="tool-btn" title="Configurar Atalhos de Teclado">⌨️ Atalhos</button>
+      <button id="anchor-btn" class="tool-btn" title="Criar Âncora no Texto Selecionado">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><line x1="12" y1="22" x2="12" y2="8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/></svg>
+      </button>
+      <button id="link-btn" class="tool-btn" title="Inserir / Colar Link de Âncora">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+      </button>
+      <button id="shortcuts-btn" class="tool-btn" title="Configurar Atalhos de Teclado">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+      </button>
     </div>
 
     <div class="toolbar-spacer"></div>
@@ -463,7 +479,7 @@
     </div>
   </div>
 
-  <!-- MINI MENU FLUTUANTE DE TEXTO -->
+  <!-- MINI MENU FLUTUANTE DE TEXTO (ÍCONES MINIMALISTAS) -->
   <div id="floating-text-menu" class="floating-menu" style="display:none;">
     <span class="drag-handle" id="floating-text-drag" title="Arrastar menu">⠿</span>
     <button class="ft-btn" data-cmd="bold" title="Negrito"><b>B</b></button>
@@ -489,8 +505,12 @@
       </svg>
     </button>
 
-    <button class="ft-btn" id="ft-anchor-btn" title="Criar Âncora">⚓</button>
-    <button class="ft-btn" id="ft-link-btn" title="Inserir Link">🔗</button>
+    <button class="ft-btn" id="ft-anchor-btn" title="Criar Âncora">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><line x1="12" y1="22" x2="12" y2="8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/></svg>
+    </button>
+    <button class="ft-btn" id="ft-link-btn" title="Inserir Link">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    </button>
   </div>
 
   <!-- MINI MENU FLUTUANTE DE TABELA (APENAS ÍCONES) -->
