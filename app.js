@@ -865,6 +865,10 @@ document.getElementById('add-page-btn')?.addEventListener('click', async () => {
   }
 });
 
+document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+});
+
 /* ==========================================================================
    PALETA DE 6 CORES (TEXTO, MARCA-TEXTO E SINCRONIZAÇÃO COM LISTA)
    ========================================================================== */
@@ -3337,6 +3341,7 @@ document.getElementById('tbl-del-table')?.addEventListener('click', () => {
   recordPostActionState();
   scheduleAutoSave();
 });
+
 /* ==========================================================================
    COLAGEM INTELIGENTE E IMAGENS: REDIMENSIONAMENTO, MENU FLUTUANTE E EXCLUSÃO
    ========================================================================== */
