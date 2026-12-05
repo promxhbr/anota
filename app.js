@@ -75,8 +75,12 @@ let editingLinkElement = null;
 // Preservação de Seleção
 let savedSelectionRange = null;
 
+// Histórico Undo Passo a Passo
 let undoStack = [];
-const MAX_UNDO = 40;
+let lastCommittedHtml = '';
+let typingUndoTimer = null;
+const MAX_UNDO = 60;
+
 let copiedFormat = null;
 let activeTable = null;
 let activeCell = null;
@@ -219,12 +223,7 @@ async function loadAllFromSupabase() {
   setSyncStatus('', 'Sincronizado');
 }
 
-async function saveCurrentPageToSupabase() {
-  const page = pages.find(p => p.id === activePageId);
-  if (!page) return;
-  setSyncStatus('saving', 'Salvando...');
-
-  page.title = document.getElementById('page-title-input').value;
+function getCleanEditorHtmlSnapshot() {
   const clone = editorCanvas.cloneNode(true);
   clone.querySelectorAll('.ctrl-multi-selected').forEach(el => el.classList.remove('ctrl-multi-selected'));
   clone.querySelectorAll('.cell-selected').forEach(el => el.classList.remove('cell-selected'));
@@ -232,7 +231,16 @@ async function saveCurrentPageToSupabase() {
   clone.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
   clone.querySelectorAll('.anchor-flash').forEach(el => el.classList.remove('anchor-flash'));
   clone.querySelectorAll('.col-resizer, .row-resizer, .table-corner-resizer').forEach(el => el.remove());
-  page.content = clone.innerHTML;
+  return clone.innerHTML;
+}
+
+async function saveCurrentPageToSupabase() {
+  const page = pages.find(p => p.id === activePageId);
+  if (!page) return;
+  setSyncStatus('saving', 'Salvando...');
+
+  page.title = document.getElementById('page-title-input').value;
+  page.content = getCleanEditorHtmlSnapshot();
 
   const { error } = await sb.from('pages')
     .update({ title: page.title, content: page.content, updated_at: new Date().toISOString() })
@@ -244,6 +252,65 @@ async function saveCurrentPageToSupabase() {
   } else {
     setSyncStatus('', 'Sincronizado');
     renderPagesList();
+  }
+}
+
+/* ==========================================================================
+   SISTEMA UNDO (CTRL+Z) PASSO A PASSO
+   ========================================================================== */
+function initUndoHistory() {
+  const initial = getCleanEditorHtmlSnapshot();
+  undoStack = [initial];
+  lastCommittedHtml = initial;
+}
+
+function commitTypingSnapshot() {
+  const current = getCleanEditorHtmlSnapshot();
+  if (current !== lastCommittedHtml) {
+    undoStack.push(current);
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    lastCommittedHtml = current;
+  }
+}
+
+function pushUndoState() {
+  clearTimeout(typingUndoTimer);
+  // Salva o estado atual antes de aplicar uma nova alteração estrutural/formatação
+  commitTypingSnapshot();
+}
+
+function recordPostActionState() {
+  // Atualiza a referência após uma alteração programática para que o próximo Ctrl+Z volte exatamente um passo
+  const current = getCleanEditorHtmlSnapshot();
+  if (undoStack.length === 0 || undoStack[undoStack.length - 1] !== current) {
+    undoStack.push(current);
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+  }
+  lastCommittedHtml = current;
+}
+
+function performUndo() {
+  clearTimeout(typingUndoTimer);
+  const current = getCleanEditorHtmlSnapshot();
+
+  // Se houve digitação recente ainda não confirmada como último item da pilha, volta para o último estado confirmado
+  if (undoStack.length > 0 && current !== undoStack[undoStack.length - 1]) {
+    const targetHtml = undoStack[undoStack.length - 1];
+    editorCanvas.innerHTML = targetHtml;
+    lastCommittedHtml = targetHtml;
+    rebindDynamicElements();
+    scheduleAutoSave();
+    return;
+  }
+
+  // Caso contrário, recua um passo na pilha
+  if (undoStack.length > 1) {
+    undoStack.pop();
+    const targetHtml = undoStack[undoStack.length - 1];
+    editorCanvas.innerHTML = targetHtml;
+    lastCommittedHtml = targetHtml;
+    rebindDynamicElements();
+    scheduleAutoSave();
   }
 }
 
@@ -708,13 +775,14 @@ function loadActivePageIntoEditor() {
     titleInput.value = '';
     titleInput.placeholder = activeSectionId ? 'Crie uma página na coluna ao lado...' : 'Crie ou selecione uma seção...';
     editorCanvas.innerHTML = '';
+    initUndoHistory();
     return;
   }
   titleInput.placeholder = 'Título da Página...';
   titleInput.value = page.title;
   editorCanvas.innerHTML = page.content || '<p><br></p>';
-  undoStack = [editorCanvas.innerHTML];
   rebindDynamicElements();
+  initUndoHistory();
 }
 
 document.getElementById('add-page-btn')?.addEventListener('click', async () => {
@@ -758,7 +826,7 @@ function positionPopoverBelow(popoverEl, anchorBtn) {
   const rect = anchorBtn.getBoundingClientRect();
   popoverEl.style.display = 'flex';
   popoverEl.style.top = (rect.bottom + 6) + 'px';
-  popoverEl.style.left = Math.min(window.innerWidth - 260, Math.max(10, rect.left)) + 'px';
+  popoverEl.style.left = Math.min(window.innerWidth - 270, Math.max(10, rect.left)) + 'px';
 }
 
 function positionPopoverNearSelection(popoverEl) {
@@ -777,7 +845,7 @@ function positionPopoverNearSelection(popoverEl) {
   }
   popoverEl.style.display = 'flex';
   popoverEl.style.top = Math.min(window.innerHeight - 160, Math.max(52, rect.bottom + 8)) + 'px';
-  popoverEl.style.left = Math.min(window.innerWidth - 260, Math.max(12, rect.left)) + 'px';
+  popoverEl.style.left = Math.min(window.innerWidth - 270, Math.max(12, rect.left)) + 'px';
 }
 
 function openColorPalettePopover(type, anchorBtn = null) {
@@ -901,8 +969,12 @@ document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) =
       if (isTextMode) cell.style.color = '';
       else cell.style.backgroundColor = '';
       cell.querySelectorAll('*').forEach(child => {
-        if (isTextMode) child.style.color = '';
-        else child.style.backgroundColor = '';
+        if (!child.classList.contains('col-resizer') &&
+            !child.classList.contains('row-resizer') &&
+            !child.classList.contains('table-corner-resizer')) {
+          if (isTextMode) child.style.color = '';
+          else child.style.backgroundColor = '';
+        }
       });
     });
   } else {
@@ -943,6 +1015,7 @@ document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) =
   }
 
   colorPalettePopover.style.display = 'none';
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -957,6 +1030,117 @@ document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) =
   document.getElementById(id)?.addEventListener('click', (e) => {
     e.stopPropagation();
     openColorPalettePopover('highlight', e.currentTarget);
+  });
+});
+
+/* ==========================================================================
+   ESPAÇAMENTO ENTRE LINHAS E ENTRE PARÁGRAFOS (0, 3, 5, 8, 12, 18 OU DIGITADO)
+   ========================================================================== */
+const spacingPopover = document.getElementById('spacing-popover');
+const lineSpacingInput = document.getElementById('line-spacing-input');
+const paraSpacingInput = document.getElementById('para-spacing-input');
+
+document.getElementById('spacing-menu-btn')?.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  saveCurrentSelection();
+});
+
+document.getElementById('spacing-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  positionPopoverBelow(spacingPopover, e.currentTarget);
+});
+
+document.getElementById('close-spacing-popover')?.addEventListener('click', () => {
+  spacingPopover.style.display = 'none';
+});
+
+function getTargetBlocksForSpacing() {
+  if (selectedCells.size > 0) {
+    return Array.from(selectedCells);
+  }
+  restoreSavedSelection();
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) {
+    if (activeCell && activeTable && activeTable.contains(activeCell)) return [activeCell];
+    return [];
+  }
+
+  const blocks = collectSelectedParagraphBlocks(sel);
+  if (blocks.length > 0) return blocks;
+
+  const single = getClosestBlock(sel.anchorNode);
+  if (single && single !== editorCanvas) return [single];
+  return [];
+}
+
+function applyLineSpacingPx(pxVal) {
+  const val = Math.max(0, Math.min(100, parseFloat(pxVal) || 0));
+  if (lineSpacingInput) lineSpacingInput.value = val;
+
+  const targets = getTargetBlocksForSpacing();
+  if (targets.length === 0) {
+    showToast('Selecione um trecho ou coloque o cursor no parágrafo.');
+    return;
+  }
+
+  pushUndoState();
+  targets.forEach(blk => {
+    const compSize = parseFloat(window.getComputedStyle(blk).fontSize) || 15;
+    // Soma o tamanho da fonte com o espaçamento extra em pixels entre as linhas
+    blk.style.lineHeight = (compSize + val) + 'px';
+    blk.dataset.lineSpacing = val;
+  });
+  recordPostActionState();
+  scheduleAutoSave();
+}
+
+function applyParagraphSpacingPx(pxVal) {
+  const val = Math.max(0, Math.min(120, parseFloat(pxVal) || 0));
+  if (paraSpacingInput) paraSpacingInput.value = val;
+
+  const targets = getTargetBlocksForSpacing();
+  if (targets.length === 0) {
+    showToast('Selecione um trecho ou coloque o cursor no parágrafo.');
+    return;
+  }
+
+  pushUndoState();
+  targets.forEach(blk => {
+    blk.style.marginBottom = val + 'px';
+  });
+  recordPostActionState();
+  scheduleAutoSave();
+}
+
+lineSpacingInput?.addEventListener('change', () => applyLineSpacingPx(lineSpacingInput.value));
+lineSpacingInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    applyLineSpacingPx(lineSpacingInput.value);
+  }
+});
+
+paraSpacingInput?.addEventListener('change', () => applyParagraphSpacingPx(paraSpacingInput.value));
+paraSpacingInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    applyParagraphSpacingPx(paraSpacingInput.value);
+  }
+});
+
+document.querySelectorAll('.spacing-presets-row').forEach(row => {
+  const targetType = row.dataset.spacingTarget;
+  row.querySelectorAll('.spacing-preset-btn').forEach(btn => {
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const val = parseFloat(btn.dataset.val);
+      if (targetType === 'line') {
+        applyLineSpacingPx(val);
+      } else {
+        applyParagraphSpacingPx(val);
+      }
+    });
   });
 });
 
@@ -1281,11 +1465,12 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
   const afterP = document.createElement('p');
   afterP.innerHTML = '<br>';
   box.after(afterP);
+  recordPostActionState();
   scheduleAutoSave();
 }
 
 /* ==========================================================================
-   LISTAS: MÚLTIPLOS PARÁGRAFOS, ENTER QUEBRANDO LINHA, PREFIXOS E CORES
+   LISTAS: ALINHAMENTO PERFEITO (FLEX), ENTER, TAB POR HIERARQUIA E CORES
    ========================================================================== */
 const listPopover = document.getElementById('list-popover');
 
@@ -1310,6 +1495,7 @@ function renderListPresetColors() {
       if (targets.length > 0) {
         pushUndoState();
         targets.forEach(b => b.style.color = hex);
+        recordPostActionState();
         scheduleAutoSave();
       } else {
         restoreSavedSelection();
@@ -1411,7 +1597,6 @@ function getNextListMarker(currentSym) {
   return trimmed;
 }
 
-// Extrai todos os parágrafos/blocos abrangidos pela seleção para transformá-los em itens da lista
 function collectSelectedParagraphBlocks(sel) {
   const blocks = [];
   if (!sel || sel.rangeCount === 0) return blocks;
@@ -1422,12 +1607,12 @@ function collectSelectedParagraphBlocks(sel) {
   candidates.forEach(el => {
     if (el === editorCanvas) return;
     if (el.classList.contains('callout-box') ||
+        el.classList.contains('list-item-content') ||
         el.classList.contains('col-resizer') ||
         el.classList.contains('row-resizer') ||
         el.classList.contains('table-corner-resizer') ||
         el.classList.contains('resizable-img-wrapper')) return;
-    // Ignora containers que possuem filhos de bloco dentro deles
-    if (el.querySelector('p, div, li, table')) return;
+    if (el.querySelector('p, div:not(.list-item-content), li, table')) return;
 
     if (sel.containsNode(el, true)) {
       blocks.push(el);
@@ -1439,6 +1624,99 @@ function collectSelectedParagraphBlocks(sel) {
     if (single && single !== editorCanvas) blocks.push(single);
   }
   return blocks;
+}
+
+function createListItemElement(symbolText, textContent, color = activeListColor, level = 0) {
+  const li = document.createElement('li');
+  li.dataset.level = String(level);
+  if (level > 0) li.style.marginLeft = (level * 28) + 'px';
+
+  const bullet = document.createElement('span');
+  bullet.className = 'list-bullet-marker';
+  bullet.contentEditable = 'false';
+  bullet.textContent = symbolText;
+  bullet.style.color = color;
+  bullet.style.fontSize = '15px';
+
+  const contentSpan = document.createElement('span');
+  contentSpan.className = 'list-item-content';
+  if (textContent) {
+    contentSpan.textContent = textContent;
+  } else {
+    contentSpan.innerHTML = '<br>';
+  }
+
+  li.appendChild(bullet);
+  li.appendChild(contentSpan);
+  return li;
+}
+
+function createListItemElementFromHtml(symbolText, innerHtml, color = activeListColor, level = 0) {
+  const li = document.createElement('li');
+  li.dataset.level = String(level);
+  if (level > 0) li.style.marginLeft = (level * 28) + 'px';
+
+  const bullet = document.createElement('span');
+  bullet.className = 'list-bullet-marker';
+  bullet.contentEditable = 'false';
+  bullet.textContent = symbolText;
+  bullet.style.color = color;
+  bullet.style.fontSize = '15px';
+
+  const contentSpan = document.createElement('span');
+  contentSpan.className = 'list-item-content';
+  if (innerHtml && innerHtml !== '<br>') {
+    contentSpan.innerHTML = innerHtml;
+  } else {
+    contentSpan.innerHTML = '<br>';
+  }
+
+  li.appendChild(bullet);
+  li.appendChild(contentSpan);
+  return li;
+}
+
+function getListItemHtmlWithoutBullet(li) {
+  const contentBox = li.querySelector('.list-item-content');
+  if (contentBox) return contentBox.innerHTML.trim();
+
+  const clone = li.cloneNode(true);
+  clone.querySelectorAll('.list-bullet-marker').forEach(b => b.remove());
+  return clone.innerHTML.trim();
+}
+
+function getListItemTextWithoutBullet(li) {
+  const contentBox = li.querySelector('.list-item-content');
+  if (contentBox) return contentBox.textContent.trim();
+
+  let text = '';
+  li.childNodes.forEach(node => {
+    if (node.nodeType === 1 && node.classList.contains('list-bullet-marker')) return;
+    text += node.textContent;
+  });
+  return text.trim();
+}
+
+function focusStartOfListItem(li) {
+  if (!li) return;
+  const target = li.querySelector('.list-item-content') || li;
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.setStart(target, 0);
+  range.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function focusEndOfListItem(li) {
+  if (!li) return;
+  const target = li.querySelector('.list-item-content') || li;
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
 }
 
 function convertSelectionToCustomList(sym, color = activeListColor) {
@@ -1458,7 +1736,8 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
         const cleanHtml = blk.tagName === 'LI'
           ? getListItemHtmlWithoutBullet(blk)
           : blk.innerHTML.trim();
-        const li = createListItemElementFromHtml(formatSequenceMarker(sym, idx), cleanHtml, color);
+        const lvl = parseInt(blk.dataset?.level || '0', 10) || 0;
+        const li = createListItemElementFromHtml(formatSequenceMarker(sym, idx), cleanHtml, color, lvl);
         ul.appendChild(li);
       });
 
@@ -1468,6 +1747,7 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
       }
       rebindDynamicElements();
       focusEndOfListItem(ul.lastElementChild);
+      recordPostActionState();
       scheduleAutoSave();
       return;
     }
@@ -1477,16 +1757,17 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
       const range = sel.getRangeAt(0);
       const singleBlock = selectedBlocks[0];
 
-      // Se selecionou o conteúdo inteiro de um único parágrafo, substitui o parágrafo pela lista
       if (singleBlock && singleBlock.textContent.trim() === sel.toString().trim()) {
         const cleanHtml = singleBlock.tagName === 'LI'
           ? getListItemHtmlWithoutBullet(singleBlock)
           : singleBlock.innerHTML.trim();
-        const li = createListItemElementFromHtml(formatSequenceMarker(sym, 0), cleanHtml, color);
+        const lvl = parseInt(singleBlock.dataset?.level || '0', 10) || 0;
+        const li = createListItemElementFromHtml(formatSequenceMarker(sym, 0), cleanHtml, color, lvl);
         ul.appendChild(li);
         singleBlock.replaceWith(ul);
         rebindDynamicElements();
         focusEndOfListItem(li);
+        recordPostActionState();
         scheduleAutoSave();
         return;
       }
@@ -1497,12 +1778,13 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
 
       if (lines.length === 0) lines.push('');
       lines.forEach((lineText, idx) => {
-        const li = createListItemElement(formatSequenceMarker(sym, idx), lineText, color);
+        const li = createListItemElement(formatSequenceMarker(sym, idx), lineText, color, 0);
         ul.appendChild(li);
       });
       range.insertNode(ul);
       rebindDynamicElements();
       focusEndOfListItem(ul.lastElementChild);
+      recordPostActionState();
       scheduleAutoSave();
       return;
     }
@@ -1515,87 +1797,30 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
         bullet.textContent = formatSequenceMarker(sym, 0);
         bullet.style.color = color;
       }
+      recordPostActionState();
       scheduleAutoSave();
       return;
     } else if (block && block !== editorCanvas) {
       const cleanHtml = block.innerHTML.trim();
-      const li = createListItemElementFromHtml(formatSequenceMarker(sym, 0), cleanHtml, color);
+      const li = createListItemElementFromHtml(formatSequenceMarker(sym, 0), cleanHtml, color, 0);
       ul.appendChild(li);
       block.replaceWith(ul);
       rebindDynamicElements();
       focusEndOfListItem(li);
+      recordPostActionState();
       scheduleAutoSave();
       return;
     }
   }
 
   // Fallback se não houver seleção no editor
-  const li = createListItemElement(formatSequenceMarker(sym, 0), '', color);
+  const li = createListItemElement(formatSequenceMarker(sym, 0), '', color, 0);
   ul.appendChild(li);
   insertNodeAtCursor(ul);
   rebindDynamicElements();
-  focusEndOfListItem(li);
+  focusStartOfListItem(li);
+  recordPostActionState();
   scheduleAutoSave();
-}
-
-function createListItemElement(symbolText, textContent, color = activeListColor) {
-  const li = document.createElement('li');
-  const bullet = document.createElement('span');
-  bullet.className = 'list-bullet-marker';
-  bullet.contentEditable = 'false';
-  bullet.textContent = symbolText;
-  bullet.style.color = color;
-  bullet.style.fontSize = '15px';
-
-  li.appendChild(bullet);
-  li.appendChild(document.createTextNode(' ' + (textContent || '')));
-  return li;
-}
-
-function createListItemElementFromHtml(symbolText, innerHtml, color = activeListColor) {
-  const li = document.createElement('li');
-  const bullet = document.createElement('span');
-  bullet.className = 'list-bullet-marker';
-  bullet.contentEditable = 'false';
-  bullet.textContent = symbolText;
-  bullet.style.color = color;
-  bullet.style.fontSize = '15px';
-
-  li.appendChild(bullet);
-  li.appendChild(document.createTextNode(' '));
-  if (innerHtml && innerHtml !== '<br>') {
-    const temp = document.createElement('span');
-    temp.innerHTML = innerHtml;
-    while (temp.firstChild) {
-      li.appendChild(temp.firstChild);
-    }
-  }
-  return li;
-}
-
-function getListItemHtmlWithoutBullet(li) {
-  const clone = li.cloneNode(true);
-  clone.querySelectorAll('.list-bullet-marker').forEach(b => b.remove());
-  return clone.innerHTML.trim();
-}
-
-function focusEndOfListItem(li) {
-  if (!li) return;
-  const sel = window.getSelection();
-  const range = document.createRange();
-  range.selectNodeContents(li);
-  range.collapse(false);
-  sel.removeAllRanges();
-  sel.addRange(range);
-}
-
-function getListItemTextWithoutBullet(li) {
-  let text = '';
-  li.childNodes.forEach(node => {
-    if (node.nodeType === 1 && node.classList.contains('list-bullet-marker')) return;
-    text += node.textContent;
-  });
-  return text.trim();
 }
 
 function handleEnterInsideList(e, li) {
@@ -1604,8 +1829,10 @@ function handleEnterInsideList(e, li) {
 
   const ul = li.closest('ul.custom-list');
   const bullet = li.querySelector('.list-bullet-marker');
+  const contentBox = li.querySelector('.list-item-content');
   const currentSym = bullet ? bullet.textContent.trim() : '•';
   const currentColor = bullet ? (bullet.style.color || activeListColor) : activeListColor;
+  const currentLevel = parseInt(li.dataset.level || '0', 10) || 0;
   const itemText = getListItemTextWithoutBullet(li);
 
   // Se pressionar Enter em um item vazio, sai da lista e cria um parágrafo normal
@@ -1625,50 +1852,41 @@ function handleEnterInsideList(e, li) {
     range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);
+    recordPostActionState();
     scheduleAutoSave();
     return;
   }
 
-  // Divide o conteúdo na posição do cursor para que o texto após o cursor desça para o novo item da lista
+  // Divide o conteúdo dentro de .list-item-content para que o texto após o cursor vá para o novo item ao lado do ícone
   const sel = window.getSelection();
   let trailingHtml = '';
-  if (sel && sel.rangeCount > 0) {
+  if (sel && sel.rangeCount > 0 && contentBox) {
     const range = sel.getRangeAt(0);
-    const afterRange = range.cloneRange();
-    afterRange.selectNodeContents(li);
-    afterRange.setStart(range.endContainer, range.endOffset);
-    const extracted = afterRange.extractContents();
-    const tempDiv = document.createElement('div');
-    tempDiv.appendChild(extracted);
-    trailingHtml = tempDiv.innerHTML.trim();
+    if (contentBox.contains(range.endContainer)) {
+      const afterRange = range.cloneRange();
+      afterRange.selectNodeContents(contentBox);
+      afterRange.setStart(range.endContainer, range.endOffset);
+      const extracted = afterRange.extractContents();
+      const tempDiv = document.createElement('div');
+      tempDiv.appendChild(extracted);
+      trailingHtml = tempDiv.innerHTML.trim();
+      if (!contentBox.textContent.trim() && !contentBox.querySelector('img')) {
+        contentBox.innerHTML = '<br>';
+      }
+    }
   }
 
   const nextSym = getNextListMarker(currentSym);
-  const newLi = createListItemElementFromHtml(nextSym, trailingHtml, currentColor);
+  const newLi = createListItemElementFromHtml(nextSym, trailingHtml, currentColor, currentLevel);
   if (bullet && bullet.style.fontSize) {
     newLi.querySelector('.list-bullet-marker').style.fontSize = bullet.style.fontSize;
   }
 
-  // Mantém o mesmo recuo horizontal do item anterior
-  if (li.style.marginLeft) {
-    newLi.style.marginLeft = li.style.marginLeft;
-  }
-
   li.after(newLi);
   rebindDynamicElements();
+  focusStartOfListItem(newLi);
 
-  // Posiciona o cursor no início do texto do novo item criado abaixo
-  const textNode = newLi.childNodes[1];
-  if (textNode && textNode.nodeType === 3) {
-    const newRange = document.createRange();
-    newRange.setStart(textNode, Math.min(1, textNode.length));
-    newRange.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(newRange);
-  } else {
-    focusEndOfListItem(newLi);
-  }
-
+  recordPostActionState();
   scheduleAutoSave();
 }
 
@@ -1688,12 +1906,13 @@ function tryAutoConvertPrefixToList(e) {
   const sym = prefixMatch[1];
   const ul = document.createElement('ul');
   ul.className = 'custom-list';
-  const li = createListItemElement(sym, '', activeListColor);
+  const li = createListItemElement(sym, '', activeListColor, 0);
   ul.appendChild(li);
   block.replaceWith(ul);
 
   rebindDynamicElements();
-  focusEndOfListItem(li);
+  focusStartOfListItem(li);
+  recordPostActionState();
   scheduleAutoSave();
   return true;
 }
@@ -1716,6 +1935,7 @@ document.querySelectorAll('.bullet-sym-opt').forEach(btn => {
     pushUndoState();
     const sym = btn.getAttribute('data-sym');
     targets.forEach(b => b.textContent = sym);
+    recordPostActionState();
     scheduleAutoSave();
   });
 });
@@ -1724,6 +1944,7 @@ document.getElementById('bullet-color-input')?.addEventListener('input', (e) => 
   const targets = selectedBullets.length > 0 ? selectedBullets : (activeBulletEl ? [activeBulletEl] : []);
   if (targets.length === 0) return;
   targets.forEach(b => b.style.color = e.target.value);
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -1732,6 +1953,7 @@ document.getElementById('bullet-size-input')?.addEventListener('input', (e) => {
   if (targets.length === 0) return;
   const px = Math.max(8, Math.min(48, parseInt(e.target.value, 10) || 15)) + 'px';
   targets.forEach(b => b.style.fontSize = px);
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -1780,6 +2002,7 @@ function createAnchorFromSelection() {
     navigator.clipboard.writeText(anchorLinkCode).catch(() => {});
   }
 
+  recordPostActionState();
   scheduleAutoSave();
   showToast('Âncora criada e link copiado! Cole onde desejar.');
 }
@@ -1845,6 +2068,7 @@ document.getElementById('link-modal-remove-btn')?.addEventListener('click', () =
     pushUndoState();
     const textNode = document.createTextNode(editingLinkElement.textContent);
     editingLinkElement.replaceWith(textNode);
+    recordPostActionState();
     scheduleAutoSave();
   }
   linkEditorModal.classList.remove('open');
@@ -1885,6 +2109,7 @@ document.getElementById('link-modal-save-btn')?.addEventListener('click', () => 
 
   linkEditorModal.classList.remove('open');
   editingLinkElement = null;
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -1966,7 +2191,7 @@ document.getElementById('anchor-return-close')?.addEventListener('click', () => 
 });
 
 /* ==========================================================================
-   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, CORREÇÃO DE TAMANHO DE FONTE E RECUO
+   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, TAMANHO DE FONTE E RECUO/HIERARQUIA
    ========================================================================== */
 function saveCurrentSelection() {
   const sel = window.getSelection();
@@ -1980,23 +2205,6 @@ function restoreSavedSelection() {
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(savedSelectionRange);
-}
-
-function pushUndoState() {
-  const html = editorCanvas.innerHTML;
-  if (undoStack.length === 0 || undoStack[undoStack.length - 1] !== html) {
-    undoStack.push(html);
-    if (undoStack.length > MAX_UNDO) undoStack.shift();
-  }
-}
-
-function performUndo() {
-  if (undoStack.length > 1) {
-    undoStack.pop();
-    editorCanvas.innerHTML = undoStack[undoStack.length - 1];
-    rebindDynamicElements();
-    scheduleAutoSave();
-  }
 }
 
 function applyFormatting(callback) {
@@ -2013,6 +2221,7 @@ function applyFormatting(callback) {
         }
       });
     });
+    recordPostActionState();
     scheduleAutoSave();
     return;
   }
@@ -2043,10 +2252,10 @@ function applyFormatting(callback) {
       callback(activeCell);
     }
   }
+  recordPostActionState();
   scheduleAutoSave();
 }
 
-// Corrige o espaçamento vertical ao reduzir a fonte (elimina line-height/font-size fantasma do bloco pai)
 function normalizeBlockVerticalSpacing(block, newSizePx) {
   if (!block || block === editorCanvas) return;
 
@@ -2057,10 +2266,10 @@ function normalizeBlockVerticalSpacing(block, newSizePx) {
       ...innerSpansWithFont.map(s => parseInt(s.style.fontSize, 10) || newSizePx)
     );
     block.style.fontSize = maxFontInBlock + 'px';
-    block.style.lineHeight = '1.35';
+    if (!block.dataset.lineSpacing) block.style.lineHeight = '1.35';
   } else {
     block.style.fontSize = newSizePx + 'px';
-    block.style.lineHeight = '1.35';
+    if (!block.dataset.lineSpacing) block.style.lineHeight = '1.35';
   }
 }
 
@@ -2141,6 +2350,7 @@ function executeBasicTextCommand(cmd) {
       if (cmd === 'italic') cell.style.fontStyle = cell.style.fontStyle === 'italic' ? 'normal' : 'italic';
       if (cmd === 'underline') cell.style.textDecoration = cell.style.textDecoration === 'underline' ? 'none' : 'underline';
     });
+    recordPostActionState();
     scheduleAutoSave();
     return;
   }
@@ -2157,6 +2367,7 @@ function executeBasicTextCommand(cmd) {
     pushUndoState();
     document.execCommand(cmd, false, null);
   }
+  recordPostActionState();
   scheduleAutoSave();
 }
 
@@ -2182,6 +2393,7 @@ function toggleTextCase() {
         node.nodeValue = isUpper ? cur.toLowerCase() : cur.toUpperCase();
       }
     });
+    recordPostActionState();
     scheduleAutoSave();
     return;
   }
@@ -2254,7 +2466,6 @@ editorCanvas.addEventListener('mouseup', (e) => {
   updateFloatingTextMenu();
 });
 
-// Clique em links de âncora dentro do editor
 editorCanvas.addEventListener('click', (e) => {
   const linkEl = e.target.closest('.editor-anchor-link');
   if (linkEl) {
@@ -2270,13 +2481,14 @@ editorCanvas.addEventListener('click', (e) => {
 });
 
 /* ==========================================================================
-   ALINHAMENTO E RECUO (TAB / SHIFT+TAB MOVIMENTA PARÁGRAFOS SELECIONADOS)
+   ALINHAMENTO E RECUO / HIERARQUIA DE LISTA (TAB / SHIFT+TAB)
    ========================================================================== */
 function applyAlignment(align) {
   pushUndoState();
 
   if (selectedCells.size > 0) {
     selectedCells.forEach(cell => cell.style.textAlign = align);
+    recordPostActionState();
     scheduleAutoSave();
     return;
   }
@@ -2289,12 +2501,13 @@ function applyAlignment(align) {
         block.style.textAlign = align;
         if (align === 'center') { block.style.marginLeft = 'auto'; block.style.marginRight = 'auto'; }
         else if (align === 'right') { block.style.marginLeft = 'auto'; block.style.marginRight = '0'; }
-        else { block.style.marginLeft = '0'; block.style.marginRight = 'auto'; }
+        else if (block.tagName !== 'LI') { block.style.marginLeft = '0'; block.style.marginRight = 'auto'; }
       });
     } else {
       document.execCommand('justify' + align.charAt(0).toUpperCase() + align.slice(1));
     }
   }
+  recordPostActionState();
   scheduleAutoSave();
 }
 
@@ -2316,15 +2529,25 @@ function adjustParagraphIndent(deltaPx) {
   }
 
   targetBlocks.forEach(block => {
-    const currentMargin = parseInt(block.style.marginLeft || '0', 10);
-    block.style.marginLeft = Math.max(0, currentMargin + deltaPx) + 'px';
+    // Se for um item de lista (<li data-level="...">), altera sua hierarquia por nível (0, 1, 2, 3...)
+    if (block.tagName === 'LI' && block.closest('ul.custom-list')) {
+      const curLevel = parseInt(block.dataset.level || '0', 10) || 0;
+      const step = deltaPx > 0 ? 1 : -1;
+      const newLevel = Math.max(0, Math.min(8, curLevel + step));
+      block.dataset.level = String(newLevel);
+      block.style.marginLeft = (newLevel * 28) + 'px';
+    } else {
+      const currentMargin = parseInt(block.style.marginLeft || '0', 10);
+      block.style.marginLeft = Math.max(0, currentMargin + deltaPx) + 'px';
+    }
   });
 
+  recordPostActionState();
   scheduleAutoSave();
 }
 
-document.getElementById('indent-btn')?.addEventListener('click', () => adjustParagraphIndent(32));
-document.getElementById('outdent-btn')?.addEventListener('click', () => adjustParagraphIndent(-32));
+document.getElementById('indent-btn')?.addEventListener('click', () => adjustParagraphIndent(28));
+document.getElementById('outdent-btn')?.addEventListener('click', () => adjustParagraphIndent(-28));
 
 /* ==========================================================================
    ATALHOS DE TECLADO CONFIGURÁVEIS + TECLAS DO EDITOR
@@ -2483,8 +2706,8 @@ editorCanvas.addEventListener('keydown', (e) => {
 
   if (e.key === 'Tab') {
     e.preventDefault();
-    adjustParagraphIndent(e.shiftKey ? -32 : 32);
-  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    adjustParagraphIndent(e.shiftKey ? -28 : 28);
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     performUndo();
   }
@@ -2575,20 +2798,18 @@ function insertTableWithDimensions(rows, cols) {
   table.after(pAfter);
 
   rebindDynamicElements();
+  recordPostActionState();
   scheduleAutoSave();
 }
 
 function setupTableInteractions(table) {
-  // Remove alças antigas sem evento para recriar com os listeners ativos
   table.querySelectorAll('.col-resizer, .row-resizer, .table-corner-resizer').forEach(el => el.remove());
 
   table.style.position = 'relative';
 
-  // 1. Alças de largura de coluna e altura de linha em cada célula
   table.querySelectorAll('td, th').forEach(cell => {
     cell.style.position = 'relative';
 
-    // Borda direita -> redimensiona largura da coluna
     const colResizer = document.createElement('div');
     colResizer.className = 'col-resizer';
     colResizer.contentEditable = 'false';
@@ -2597,6 +2818,7 @@ function setupTableInteractions(table) {
     colResizer.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      pushUndoState();
       const startX = e.clientX;
       const startWidth = cell.offsetWidth;
       const colIndex = cell.cellIndex;
@@ -2613,13 +2835,13 @@ function setupTableInteractions(table) {
       function onMouseUp() {
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
+        recordPostActionState();
         scheduleAutoSave();
       }
       document.addEventListener('mousemove', onMouseMove);
       document.addEventListener('mouseup', onMouseUp);
     });
 
-    // Borda inferior -> redimensiona altura da linha
     const rowResizer = document.createElement('div');
     rowResizer.className = 'row-resizer';
     rowResizer.contentEditable = 'false';
@@ -2628,6 +2850,7 @@ function setupTableInteractions(table) {
     rowResizer.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      pushUndoState();
       const startY = e.clientY;
       const row = cell.parentElement;
       const startHeight = row.offsetHeight;
@@ -2640,6 +2863,7 @@ function setupTableInteractions(table) {
       function onMouseUp() {
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
+        recordPostActionState();
         scheduleAutoSave();
       }
       document.addEventListener('mousemove', onMouseMove);
@@ -2647,7 +2871,6 @@ function setupTableInteractions(table) {
     });
   });
 
-  // 2. Alças nos 4 cantos da tabela (nw, ne, sw, se) para arrastar e redimensionar a tabela inteira
   ['nw', 'ne', 'sw', 'se'].forEach(corner => {
     const cornerHandle = document.createElement('div');
     cornerHandle.className = `table-corner-resizer ${corner}`;
@@ -2699,6 +2922,7 @@ function setupTableInteractions(table) {
       function onMouseUp() {
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
+        recordPostActionState();
         scheduleAutoSave();
       }
 
@@ -2770,6 +2994,7 @@ function setActiveTableAlignment(align) {
   pushUndoState();
   activeTable.classList.remove('align-left', 'align-center', 'align-right');
   activeTable.classList.add('align-' + align);
+  recordPostActionState();
   scheduleAutoSave();
 }
 
@@ -2789,6 +3014,7 @@ document.getElementById('tbl-add-row-above')?.addEventListener('click', () => {
     td.innerHTML = '<br>';
   }
   setupTableInteractions(activeTable);
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2804,6 +3030,7 @@ document.getElementById('tbl-add-row-below')?.addEventListener('click', () => {
     td.innerHTML = '<br>';
   }
   setupTableInteractions(activeTable);
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2817,6 +3044,7 @@ document.getElementById('tbl-add-col-left')?.addEventListener('click', () => {
     td.innerHTML = '<br>';
   });
   setupTableInteractions(activeTable);
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2830,6 +3058,7 @@ document.getElementById('tbl-add-col-right')?.addEventListener('click', () => {
     td.innerHTML = '<br>';
   });
   setupTableInteractions(activeTable);
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2838,6 +3067,7 @@ document.getElementById('tbl-del-row')?.addEventListener('click', () => {
   pushUndoState();
   if (activeTable.rows.length > 1) activeTable.deleteRow(activeCell.parentElement.rowIndex);
   else { activeTable.remove(); document.getElementById('floating-table-menu').style.display = 'none'; }
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2847,6 +3077,7 @@ document.getElementById('tbl-del-col')?.addEventListener('click', () => {
   const colIdx = activeCell.cellIndex;
   if (activeTable.rows[0].cells.length > 1) Array.from(activeTable.rows).forEach(row => row.deleteCell(colIdx));
   else { activeTable.remove(); document.getElementById('floating-table-menu').style.display = 'none'; }
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2854,6 +3085,7 @@ document.getElementById('tbl-cell-bg')?.addEventListener('input', (e) => {
   const color = e.target.value;
   if (selectedCells.size > 0) selectedCells.forEach(c => c.style.backgroundColor = color);
   else if (activeCell) activeCell.style.backgroundColor = color;
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2862,6 +3094,7 @@ document.getElementById('tbl-del-table')?.addEventListener('click', () => {
   pushUndoState();
   activeTable.remove();
   document.getElementById('floating-table-menu').style.display = 'none';
+  recordPostActionState();
   scheduleAutoSave();
 });
 
@@ -2893,6 +3126,7 @@ editorCanvas.addEventListener('paste', async (e) => {
       const { data: pubUrl } = sb.storage.from('caderno-imagens').getPublicUrl(filePath);
       pushUndoState();
       createResizableImage(pubUrl.publicUrl);
+      recordPostActionState();
       scheduleAutoSave();
       return;
     }
@@ -2943,6 +3177,7 @@ function setupImageResizer(wrapper) {
     handle.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      pushUndoState();
       wrapper.classList.add('selected');
       const startX = e.clientX;
       const startWidth = wrapper.offsetWidth;
@@ -2955,6 +3190,7 @@ function setupImageResizer(wrapper) {
       function onMouseUp() {
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
+        recordPostActionState();
         scheduleAutoSave();
       }
       document.addEventListener('mousemove', onMouseMove);
@@ -2970,7 +3206,7 @@ document.addEventListener('mousedown', (e) => {
 });
 
 /* ==========================================================================
-   MINI MENUS FLUTUANTES, REBIND DE MARCADORES E AUTO-SAVE
+   MINI MENUS FLUTUANTES ARRASTÁVEIS, REBIND DE MARCADORES E AUTO-SAVE
    ========================================================================== */
 function updateFloatingTextMenu() {
   const menu = document.getElementById('floating-text-menu');
@@ -3000,31 +3236,71 @@ function makeMenuDraggable(menuEl, handleEl) {
     offsetX = e.clientX - menuEl.offsetLeft;
     offsetY = e.clientY - menuEl.offsetTop;
     e.preventDefault();
+    e.stopPropagation();
   });
   document.addEventListener('mousemove', (e) => {
     if (!isDragging) return;
-    menuEl.style.left = (e.clientX - offsetX) + 'px';
-    menuEl.style.top = (e.clientY - offsetY) + 'px';
+    menuEl.style.left = Math.max(4, Math.min(window.innerWidth - 60, e.clientX - offsetX)) + 'px';
+    menuEl.style.top = Math.max(4, Math.min(window.innerHeight - 40, e.clientY - offsetY)) + 'px';
   });
   document.addEventListener('mouseup', () => isDragging = false);
 }
 
 makeMenuDraggable(document.getElementById('floating-text-menu'), document.getElementById('floating-text-drag'));
 makeMenuDraggable(document.getElementById('floating-table-menu'), document.getElementById('floating-table-drag'));
+makeMenuDraggable(bulletPopover, document.getElementById('bullet-popover-drag'));
+
+function migrateLegacyListItems() {
+  editorCanvas.querySelectorAll('ul.custom-list li').forEach(li => {
+    const bullet = li.querySelector('.list-bullet-marker');
+    if (!bullet) return;
+
+    if (!li.dataset.level) {
+      const ml = parseInt(li.style.marginLeft || '0', 10);
+      li.dataset.level = String(ml > 0 ? Math.round(ml / 28) : 0);
+    }
+
+    if (!li.querySelector('.list-item-content')) {
+      const contentSpan = document.createElement('span');
+      contentSpan.className = 'list-item-content';
+      const toMove = [];
+      li.childNodes.forEach(n => {
+        if (n !== bullet) toMove.push(n);
+      });
+      toMove.forEach(n => contentSpan.appendChild(n));
+      if (!contentSpan.textContent.trim() && !contentSpan.querySelector('img')) {
+        contentSpan.innerHTML = '<br>';
+      }
+      li.appendChild(contentSpan);
+    }
+  });
+}
 
 function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.editor-table').forEach(setupTableInteractions);
   editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
+  migrateLegacyListItems();
 
   editorCanvas.querySelectorAll('.list-bullet-marker').forEach(bullet => {
     bullet.onclick = (e) => {
       e.stopPropagation();
       const parentUl = bullet.closest('ul.custom-list');
+      const currentLi = bullet.closest('li');
+      const currentLevel = currentLi ? (parseInt(currentLi.dataset.level || '0', 10) || 0) : 0;
 
+      // Segundo clique no mesmo marcador seleciona apenas os marcadores do MESMO nível hierárquico
       if (activeBulletEl === bullet && selectedBullets.length === 1 && parentUl) {
-        selectedBullets = Array.from(parentUl.querySelectorAll('.list-bullet-marker'));
+        const sameLevelBullets = [];
+        parentUl.querySelectorAll('li').forEach(itemLi => {
+          const itemLvl = parseInt(itemLi.dataset.level || '0', 10) || 0;
+          if (itemLvl === currentLevel) {
+            const b = itemLi.querySelector('.list-bullet-marker');
+            if (b) sameLevelBullets.push(b);
+          }
+        });
+        selectedBullets = sameLevelBullets;
         selectedBullets.forEach(b => b.classList.add('bullet-selected'));
-        document.getElementById('bullet-popover-title').textContent = `Editar Todos (${selectedBullets.length})`;
+        document.getElementById('bullet-popover-title').textContent = `Nível ${currentLevel + 1} (${selectedBullets.length})`;
       } else {
         clearBulletSelections();
         activeBulletEl = bullet;
@@ -3050,9 +3326,12 @@ document.addEventListener('click', (e) => {
       !e.target.closest('#styles-menu-btn') &&
       !e.target.closest('#callouts-menu-btn') &&
       !e.target.closest('#list-menu-btn') &&
+      !e.target.closest('#spacing-menu-btn') &&
       !e.target.closest('#insert-table-btn') &&
-      !e.target.closest('.list-bullet-marker')) {
+      !e.target.closest('.list-bullet-marker') &&
+      !e.target.closest('#bullet-editor-popover')) {
     closeAllPopovers();
+    bulletPopover.style.display = 'none';
     clearBulletSelections();
   }
 });
@@ -3071,7 +3350,10 @@ function insertNodeAtCursor(node) {
 function getClosestBlock(node) {
   let curr = node.nodeType === 3 ? node.parentElement : node;
   while (curr && curr !== editorCanvas) {
-    if (['P', 'DIV', 'H1', 'H2', 'H3', 'LI', 'BLOCKQUOTE'].includes(curr.tagName)) return curr;
+    if (['P', 'DIV', 'H1', 'H2', 'H3', 'LI', 'BLOCKQUOTE'].includes(curr.tagName) &&
+        !curr.classList.contains('list-item-content')) {
+      return curr;
+    }
     curr = curr.parentElement;
   }
   return null;
@@ -3098,9 +3380,13 @@ function scheduleAutoSave() {
 }
 
 editorCanvas.addEventListener('input', () => {
-  pushUndoState();
+  clearTimeout(typingUndoTimer);
+  typingUndoTimer = setTimeout(() => {
+    commitTypingSnapshot();
+  }, 450);
   scheduleAutoSave();
 });
+
 document.getElementById('page-title-input')?.addEventListener('input', scheduleAutoSave);
 document.getElementById('undo-btn')?.addEventListener('click', performUndo);
 
