@@ -32,6 +32,45 @@ let highlightPaletteRowId = null;
 let activePaletteType = null;
 let isEditingPalette = false;
 let editingSwatchIndex = null;
+let activeListColor = '#1976d2';
+
+// Atalhos de Teclado Personalizáveis
+const DEFAULT_SHORTCUTS = {
+  bold: 'Ctrl+B',
+  italic: 'Ctrl+I',
+  underline: 'Ctrl+U',
+  textColor: 'Ctrl+Shift+C',
+  highlight: 'Ctrl+Shift+H',
+  alignLeft: 'Ctrl+Shift+L',
+  alignCenter: 'Ctrl+Shift+E',
+  alignRight: 'Ctrl+Shift+R',
+  alignJustify: 'Ctrl+Shift+J',
+  toggleList: 'Ctrl+Shift+8',
+  createAnchor: 'Ctrl+Alt+A',
+  insertLink: 'Ctrl+K'
+};
+
+const SHORTCUT_LABELS = {
+  bold: 'Negrito',
+  italic: 'Itálico',
+  underline: 'Sublinhado',
+  textColor: 'Cor do Texto (Menu Flutuante)',
+  highlight: 'Marca-Texto (Menu Flutuante)',
+  alignLeft: 'Alinhar à Esquerda',
+  alignCenter: 'Centralizar',
+  alignRight: 'Alinhar à Direita',
+  alignJustify: 'Justificar Texto',
+  toggleList: 'Converter em Lista',
+  createAnchor: 'Criar Âncora',
+  insertLink: 'Inserir / Colar Link'
+};
+
+let userShortcuts = { ...DEFAULT_SHORTCUTS };
+let shortcutsRowId = null;
+
+// Controle de Âncoras e Histórico de Navegação
+let anchorReturnState = null;
+let editingLinkElement = null;
 
 // Preservação de Seleção
 let savedSelectionRange = null;
@@ -56,6 +95,17 @@ function setSyncStatus(status, text) {
   if (!syncBadge) return;
   syncBadge.className = status;
   syncBadge.textContent = text;
+}
+
+function showToast(msg, duration = 2600) {
+  const toast = document.getElementById('app-toast');
+  if (!toast) return;
+  toast.textContent = msg;
+  toast.style.display = 'block';
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => {
+    toast.style.display = 'none';
+  }, duration);
 }
 
 /* ==========================================================================
@@ -116,6 +166,7 @@ async function loadAllFromSupabase() {
   if (txtPalRow && Array.isArray(txtPalRow.style_json?.colors)) {
     textColorPalette = txtPalRow.style_json.colors;
     textPaletteRowId = txtPalRow.id;
+    activeListColor = textColorPalette[0] || '#1976d2';
   }
 
   const hlPalRow = allPresets.find(p => p.name === '__SYS_HIGHLIGHT_PALETTE__');
@@ -124,10 +175,15 @@ async function loadAllFromSupabase() {
     highlightPaletteRowId = hlPalRow.id;
   }
 
+  const shortcutsRow = allPresets.find(p => p.name === '__SYS_SHORTCUTS__');
+  if (shortcutsRow && shortcutsRow.style_json?.shortcuts) {
+    userShortcuts = { ...DEFAULT_SHORTCUTS, ...shortcutsRow.style_json.shortcuts };
+    shortcutsRowId = shortcutsRow.id;
+  }
+
   presets = allPresets.filter(p => !p.name.startsWith('__SYS_') && !p.name.startsWith('__CALLOUT__'));
   calloutPresets = allPresets.filter(p => p.name.startsWith('__CALLOUT__'));
 
-  // Cria destaques padrão iniciais caso o usuário ainda não tenha nenhum
   if (calloutPresets.length === 0 && currentUser) {
     const defaults = [
       { label: 'Destaque Azul', color: '#e3f2fd', showTitle: false },
@@ -152,6 +208,8 @@ async function loadAllFromSupabase() {
   const firstPage = pages.find(p => p.section_id === activeSectionId);
   activePageId = firstPage?.id || null;
 
+  buildTableSizeGrid();
+  renderListPresetColors();
   renderStylesList();
   renderCalloutsList();
   renderAllNav();
@@ -169,6 +227,7 @@ async function saveCurrentPageToSupabase() {
   clone.querySelectorAll('.cell-selected').forEach(el => el.classList.remove('cell-selected'));
   clone.querySelectorAll('.bullet-selected').forEach(el => el.classList.remove('bullet-selected'));
   clone.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
+  clone.querySelectorAll('.anchor-flash').forEach(el => el.classList.remove('anchor-flash'));
   page.content = clone.innerHTML;
 
   const { error } = await sb.from('pages')
@@ -395,7 +454,7 @@ document.getElementById('confirm-del-ok-btn')?.addEventListener('click', async (
 });
 
 /* ==========================================================================
-   ÁRVORE DE CADERNOS + SEÇÕES EXPANSÍVEIS
+   ÁRVORE DE CADERNOS + SEÇÕES EXPANSÍVEIS (SEM ÍCONES NAS SEÇÕES)
    ========================================================================== */
 function renderAllNav() {
   renderNotebooksTree();
@@ -496,8 +555,8 @@ function renderNotebooksTree() {
           secLi.draggable = true;
           if (isSecActive) secLi.style.borderColor = nbColor;
 
+          // Seção sem nenhum ícone
           secLi.innerHTML = `
-            <span style="color:${nbColor}">📑</span>
             <span class="item-title">${escapeHtml(sec.name)}</span>
             <div class="item-actions">
               <button class="mini-icon-btn edit-btn" title="Editar Seção">✎</button>
@@ -677,7 +736,7 @@ document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   PALETA DE 6 CORES (TEXTO E MARCA-TEXTO)
+   PALETA DE 6 CORES (TEXTO, MARCA-TEXTO E SINCRONIZAÇÃO COM LISTA)
    ========================================================================== */
 const colorPalettePopover = document.getElementById('color-palette-popover');
 const palettePopoverTitle = document.getElementById('palette-popover-title');
@@ -695,10 +754,28 @@ function positionPopoverBelow(popoverEl, anchorBtn) {
   const rect = anchorBtn.getBoundingClientRect();
   popoverEl.style.display = 'flex';
   popoverEl.style.top = (rect.bottom + 6) + 'px';
-  popoverEl.style.left = Math.min(window.innerWidth - 250, Math.max(10, rect.left)) + 'px';
+  popoverEl.style.left = Math.min(window.innerWidth - 260, Math.max(10, rect.left)) + 'px';
 }
 
-function openColorPalettePopover(type, anchorBtn) {
+function positionPopoverNearSelection(popoverEl) {
+  closeAllPopovers();
+  const sel = window.getSelection();
+  let rect = null;
+  if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
+    rect = sel.getRangeAt(0).getBoundingClientRect();
+  }
+  if (!rect || (rect.width === 0 && rect.height === 0)) {
+    const anchorBtn = activePaletteType === 'text'
+      ? document.getElementById('text-color-menu-btn')
+      : document.getElementById('highlight-color-menu-btn');
+    if (anchorBtn) return positionPopoverBelow(popoverEl, anchorBtn);
+  }
+  popoverEl.style.display = 'flex';
+  popoverEl.style.top = Math.min(window.innerHeight - 160, Math.max(52, rect.bottom + 8)) + 'px';
+  popoverEl.style.left = Math.min(window.innerWidth - 260, Math.max(12, rect.left)) + 'px';
+}
+
+function openColorPalettePopover(type, anchorBtn = null) {
   saveCurrentSelection();
   activePaletteType = type;
   isEditingPalette = false;
@@ -707,14 +784,20 @@ function openColorPalettePopover(type, anchorBtn) {
 
   if (type === 'text') {
     palettePopoverTitle.textContent = 'Cor do Texto';
-    paletteActionsRow.style.display = 'none';
+    paletteActionsRow.style.display = 'block';
+    document.getElementById('remove-highlight-btn').textContent = '✕ Cor padrão do texto';
   } else {
     palettePopoverTitle.textContent = 'Marca-Texto';
     paletteActionsRow.style.display = 'block';
+    document.getElementById('remove-highlight-btn').textContent = '✕ Sem destaque';
   }
 
   renderPaletteSwatches();
-  positionPopoverBelow(colorPalettePopover, anchorBtn);
+  if (anchorBtn) {
+    positionPopoverBelow(colorPalettePopover, anchorBtn);
+  } else {
+    positionPopoverNearSelection(colorPalettePopover);
+  }
 }
 
 function renderPaletteSwatches() {
@@ -765,8 +848,12 @@ document.getElementById('toggle-edit-palette-btn')?.addEventListener('click', (e
 hiddenPaletteColorInput?.addEventListener('input', async (e) => {
   if (editingSwatchIndex === null || !activePaletteType) return;
   const newColor = e.target.value;
-  if (activePaletteType === 'text') textColorPalette[editingSwatchIndex] = newColor;
-  else highlightColorPalette[editingSwatchIndex] = newColor;
+  if (activePaletteType === 'text') {
+    textColorPalette[editingSwatchIndex] = newColor;
+    renderListPresetColors();
+  } else {
+    highlightColorPalette[editingSwatchIndex] = newColor;
+  }
   renderPaletteSwatches();
   await persistColorPaletteToSupabase(activePaletteType);
 });
@@ -791,7 +878,6 @@ async function persistColorPaletteToSupabase(type) {
   setSyncStatus('', 'Sincronizado');
 }
 
-// Botão para remover destaque do marca-texto
 document.getElementById('remove-highlight-btn')?.addEventListener('mousedown', (e) => {
   e.preventDefault();
   e.stopPropagation();
@@ -803,9 +889,16 @@ document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) =
   restoreSavedSelection();
   pushUndoState();
 
+  const isTextMode = activePaletteType === 'text';
+
   if (selectedCells.size > 0) {
     selectedCells.forEach(cell => {
-      cell.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
+      if (isTextMode) cell.style.color = '';
+      else cell.style.backgroundColor = '';
+      cell.querySelectorAll('*').forEach(child => {
+        if (isTextMode) child.style.color = '';
+        else child.style.backgroundColor = '';
+      });
     });
   } else {
     const sel = window.getSelection();
@@ -813,25 +906,33 @@ document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) =
 
     if (multiSpans.length > 0) {
       multiSpans.forEach(el => {
-        el.style.backgroundColor = '';
-        el.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
+        if (isTextMode) el.style.color = '';
+        else el.style.backgroundColor = '';
+        el.querySelectorAll('*').forEach(child => {
+          if (isTextMode) child.style.color = '';
+          else child.style.backgroundColor = '';
+        });
       });
     } else if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-      document.execCommand('styleWithCSS', false, true);
-      document.execCommand('hiliteColor', false, 'rgba(0, 0, 0, 0)');
-      document.execCommand('backColor', false, 'rgba(0, 0, 0, 0)');
+      if (isTextMode) {
+        applyFormatting(el => el.style.color = '#1c1b1f');
+      } else {
+        document.execCommand('styleWithCSS', false, true);
+        document.execCommand('hiliteColor', false, 'rgba(0, 0, 0, 0)');
+        document.execCommand('backColor', false, 'rgba(0, 0, 0, 0)');
 
-      const range = sel.getRangeAt(0);
-      let container = range.commonAncestorContainer;
-      if (container.nodeType === 3) container = container.parentElement;
+        const range = sel.getRangeAt(0);
+        let container = range.commonAncestorContainer;
+        if (container.nodeType === 3) container = container.parentElement;
 
-      if (container && editorCanvas.contains(container)) {
-        if (container.tagName === 'SPAN' && container.textContent.trim() === sel.toString().trim()) {
-          container.style.backgroundColor = '';
+        if (container && editorCanvas.contains(container)) {
+          if (container.tagName === 'SPAN' && container.textContent.trim() === sel.toString().trim()) {
+            container.style.backgroundColor = '';
+          }
+          container.querySelectorAll('*').forEach(el => {
+            if (sel.containsNode(el, true)) el.style.backgroundColor = '';
+          });
         }
-        container.querySelectorAll('*').forEach(el => {
-          if (sel.containsNode(el, true)) el.style.backgroundColor = '';
-        });
       }
     }
   }
@@ -855,7 +956,7 @@ document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) =
 });
 
 /* ==========================================================================
-   BOTÃO ÚNICO DE ESTILOS: LISTAR, APLICAR, CRIAR (+), EDITAR E EXCLUIR (X)
+   BOTÃO ÚNICO DE ESTILOS
    ========================================================================== */
 const stylesPopover = document.getElementById('styles-popover');
 const stylesPopoverList = document.getElementById('styles-popover-list');
@@ -1005,7 +1106,7 @@ document.getElementById('style-modal-save-btn')?.addEventListener('click', async
 });
 
 /* ==========================================================================
-   BOTÃO ÚNICO DE DESTAQUE: LISTAR, APLICAR, CRIAR (+), EDITAR E EXCLUIR (X)
+   BOTÃO ÚNICO DE DESTAQUE
    ========================================================================== */
 const calloutsPopover = document.getElementById('callouts-popover');
 const calloutsPopoverList = document.getElementById('callouts-popover-list');
@@ -1179,13 +1280,49 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
 }
 
 /* ==========================================================================
-   BOTÃO ÚNICO DE LISTA + SELEÇÃO EM LOTE DE MARCADORES + TAB PARÁGRAFO INTEIRO
+   LISTAS: CONVERSÃO DE TEXTO, CONTINUIDADE NO ENTER, PREFIXOS AUTOMÁTICOS E CORES
    ========================================================================== */
 const listPopover = document.getElementById('list-popover');
+
+function renderListPresetColors() {
+  const container = document.getElementById('list-preset-colors');
+  if (!container) return;
+  container.innerHTML = '';
+
+  textColorPalette.forEach(hex => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'palette-color-btn';
+    btn.style.backgroundColor = hex;
+    btn.title = 'Cor do marcador: ' + hex;
+
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      activeListColor = hex;
+
+      // Se houver marcadores selecionados, aplica a cor neles imediatamente
+      const targets = selectedBullets.length > 0 ? selectedBullets : (activeBulletEl ? [activeBulletEl] : []);
+      if (targets.length > 0) {
+        pushUndoState();
+        targets.forEach(b => b.style.color = hex);
+        scheduleAutoSave();
+      } else {
+        // Caso contrário, converte o texto atual em lista usando essa cor
+        restoreSavedSelection();
+        convertSelectionToCustomList('•', hex);
+      }
+      listPopover.style.display = 'none';
+    });
+
+    container.appendChild(btn);
+  });
+}
 
 document.getElementById('list-menu-btn')?.addEventListener('click', (e) => {
   e.stopPropagation();
   saveCurrentSelection();
+  renderListPresetColors();
   positionPopoverBelow(listPopover, e.currentTarget);
 });
 
@@ -1199,12 +1336,83 @@ document.querySelectorAll('.list-sym-choice').forEach(btn => {
     e.stopPropagation();
     const sym = btn.getAttribute('data-sym');
     restoreSavedSelection();
-    convertSelectionToCustomList(sym);
+    convertSelectionToCustomList(sym, activeListColor);
     listPopover.style.display = 'none';
   });
 });
 
-function convertSelectionToCustomList(sym) {
+function toRoman(num) {
+  const lookup = [
+    ['M', 1000], ['CM', 900], ['D', 500], ['CD', 400],
+    ['C', 100], ['XC', 90], ['L', 50], ['XL', 40],
+    ['X', 10], ['IX', 9], ['V', 5], ['IV', 4], ['I', 1]
+  ];
+  let res = '';
+  let n = Math.max(1, num);
+  for (const [roman, val] of lookup) {
+    while (n >= val) {
+      res += roman;
+      n -= val;
+    }
+  }
+  return res;
+}
+
+function fromRoman(str) {
+  const map = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+  const s = str.toUpperCase();
+  let total = 0;
+  for (let i = 0; i < s.length; i++) {
+    const cur = map[s[i]] || 0;
+    const next = map[s[i + 1]] || 0;
+    if (cur < next) total -= cur;
+    else total += cur;
+  }
+  return total || 1;
+}
+
+function formatSequenceMarker(baseSym, indexZeroBased) {
+  if (baseSym === '1.') return `${indexZeroBased + 1}.`;
+  if (baseSym === 'a.') return `${String.fromCharCode(97 + (indexZeroBased % 26))}.`;
+  if (baseSym === 'A.') return `${String.fromCharCode(65 + (indexZeroBased % 26))}.`;
+  if (baseSym === 'I.') return `${toRoman(indexZeroBased + 1)}.`;
+  return baseSym;
+}
+
+function getNextListMarker(currentSym) {
+  const trimmed = currentSym.trim();
+
+  // Número + ponto (ex: 1. -> 2.)
+  const numMatch = trimmed.match(/^(\d+)\.$/);
+  if (numMatch) {
+    return `${parseInt(numMatch[1], 10) + 1}.`;
+  }
+
+  // Algarismo Romano + ponto (ex: I. -> II., IV. -> V.)
+  const romanMatch = trimmed.match(/^([IVXLCDM]+)\.$/i);
+  if (romanMatch && /^[IVXLCDM]+$/i.test(romanMatch[1])) {
+    const isLower = romanMatch[1] === romanMatch[1].toLowerCase();
+    // Evita confundir letras isoladas como 'a.' ou 'b.'; 'I.' / 'V.' / 'X.' / 'II.' seguem romano
+    if (romanMatch[1].length > 1 || ['I', 'V', 'X', 'L', 'C', 'D', 'M'].includes(romanMatch[1].toUpperCase())) {
+      const nextRom = toRoman(fromRoman(romanMatch[1]) + 1);
+      return (isLower ? nextRom.toLowerCase() : nextRom) + '.';
+    }
+  }
+
+  // Letra + ponto (ex: a. -> b., A. -> B.)
+  const letterMatch = trimmed.match(/^([a-zA-Z])\.$/);
+  if (letterMatch) {
+    const code = letterMatch[1].charCodeAt(0);
+    if (code >= 97 && code < 122) return `${String.fromCharCode(code + 1)}.`;
+    if (code === 122) return 'a.';
+    if (code >= 65 && code < 90) return `${String.fromCharCode(code + 1)}.`;
+    if (code === 90) return 'A.';
+  }
+
+  return trimmed;
+}
+
+function convertSelectionToCustomList(sym, color = activeListColor) {
   pushUndoState();
   const sel = window.getSelection();
 
@@ -1217,23 +1425,35 @@ function convertSelectionToCustomList(sym) {
     const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
     range.deleteContents();
 
-    if (lines.length === 0) lines.push('Item da lista');
+    if (lines.length === 0) lines.push('');
     lines.forEach((lineText, idx) => {
-      const li = createListItemElement(sym === '1.' ? `${idx + 1}.` : sym, lineText);
+      const li = createListItemElement(formatSequenceMarker(sym, idx), lineText, color);
       ul.appendChild(li);
     });
     range.insertNode(ul);
+    focusEndOfListItem(ul.lastElementChild);
   } else {
     const block = sel && sel.anchorNode ? getClosestBlock(sel.anchorNode) : null;
-    if (block && block !== editorCanvas && block.tagName !== 'LI') {
-      const text = block.textContent.trim() || 'Item da lista';
-      const li = createListItemElement(sym === '1.' ? '1.' : sym, text);
+    if (block && block !== editorCanvas && block.tagName === 'LI') {
+      // Se já está em uma lista, apenas atualiza o marcador desse item
+      const bullet = block.querySelector('.list-bullet-marker');
+      if (bullet) {
+        bullet.textContent = formatSequenceMarker(sym, 0);
+        bullet.style.color = color;
+      }
+      scheduleAutoSave();
+      return;
+    } else if (block && block !== editorCanvas) {
+      const text = block.textContent.trim();
+      const li = createListItemElement(formatSequenceMarker(sym, 0), text, color);
       ul.appendChild(li);
       block.replaceWith(ul);
+      focusEndOfListItem(li);
     } else {
-      const li = createListItemElement(sym === '1.' ? '1.' : sym, 'Item da lista');
+      const li = createListItemElement(formatSequenceMarker(sym, 0), '', color);
       ul.appendChild(li);
       insertNodeAtCursor(ul);
+      focusEndOfListItem(li);
     }
   }
 
@@ -1241,18 +1461,129 @@ function convertSelectionToCustomList(sym) {
   scheduleAutoSave();
 }
 
-function createListItemElement(symbolText, textContent) {
+function createListItemElement(symbolText, textContent, color = activeListColor) {
   const li = document.createElement('li');
   const bullet = document.createElement('span');
   bullet.className = 'list-bullet-marker';
   bullet.contentEditable = 'false';
   bullet.textContent = symbolText;
-  bullet.style.color = '#1976d2';
+  bullet.style.color = color;
   bullet.style.fontSize = '15px';
 
   li.appendChild(bullet);
-  li.appendChild(document.createTextNode(' ' + textContent));
+  li.appendChild(document.createTextNode(' ' + (textContent || '')));
   return li;
+}
+
+function focusEndOfListItem(li) {
+  if (!li) return;
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(li);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function getListItemTextWithoutBullet(li) {
+  let text = '';
+  li.childNodes.forEach(node => {
+    if (node.nodeType === 1 && node.classList.contains('list-bullet-marker')) return;
+    text += node.textContent;
+  });
+  return text.trim();
+}
+
+function handleEnterInsideList(e, li) {
+  e.preventDefault();
+  pushUndoState();
+
+  const ul = li.closest('ul.custom-list');
+  const bullet = li.querySelector('.list-bullet-marker');
+  const currentSym = bullet ? bullet.textContent.trim() : '•';
+  const currentColor = bullet ? (bullet.style.color || activeListColor) : activeListColor;
+  const itemText = getListItemTextWithoutBullet(li);
+
+  // Se o usuário der Enter em um item vazio, sai da lista e cria um parágrafo normal
+  if (itemText === '') {
+    const p = document.createElement('p');
+    p.innerHTML = '<br>';
+    if (ul) {
+      ul.after(p);
+      li.remove();
+      if (ul.children.length === 0) ul.remove();
+    } else {
+      li.replaceWith(p);
+    }
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.setStart(p, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    scheduleAutoSave();
+    return;
+  }
+
+  // Divide o texto na posição atual do cursor para que o texto após o cursor vá para o novo item
+  const sel = window.getSelection();
+  let trailingText = '';
+  if (sel && sel.rangeCount > 0) {
+    const range = sel.getRangeAt(0);
+    const afterRange = range.cloneRange();
+    afterRange.selectNodeContents(li);
+    afterRange.setStart(range.endContainer, range.endOffset);
+    const extracted = afterRange.extractContents();
+    trailingText = extracted.textContent.trim();
+  }
+
+  const nextSym = getNextListMarker(currentSym);
+  const newLi = createListItemElement(nextSym, trailingText, currentColor);
+  if (bullet && bullet.style.fontSize) {
+    newLi.querySelector('.list-bullet-marker').style.fontSize = bullet.style.fontSize;
+  }
+
+  li.after(newLi);
+  rebindDynamicElements();
+
+  // Posiciona o cursor logo após o espaço do novo marcador
+  const textNode = newLi.lastChild;
+  if (textNode && textNode.nodeType === 3) {
+    const newRange = document.createRange();
+    newRange.setStart(textNode, Math.min(1, textNode.length));
+    newRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(newRange);
+  }
+
+  scheduleAutoSave();
+}
+
+function tryAutoConvertPrefixToList(e) {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+
+  const block = getClosestBlock(sel.anchorNode);
+  if (!block || block === editorCanvas || block.tagName === 'LI' || block.closest('td, th')) return false;
+
+  const raw = block.textContent.trim();
+  // Detecta número + ponto (1.), algarismo romano + ponto (I., II., IV.) ou letra + ponto (a., b., A.)
+  const prefixMatch = raw.match(/^(\d+\.|[IVXLCDM]+\.|[a-zA-Z]\.)$/);
+  if (!prefixMatch) return false;
+
+  e.preventDefault();
+  pushUndoState();
+  const sym = prefixMatch[1];
+  const ul = document.createElement('ul');
+  ul.className = 'custom-list';
+  const li = createListItemElement(sym, '', activeListColor);
+  ul.appendChild(li);
+  block.replaceWith(ul);
+
+  rebindDynamicElements();
+  focusEndOfListItem(li);
+  scheduleAutoSave();
+  return true;
 }
 
 function clearBulletSelections() {
@@ -1293,6 +1624,209 @@ document.getElementById('bullet-size-input')?.addEventListener('input', (e) => {
 });
 
 /* ==========================================================================
+   ÂNCORAS, LINKS E BOTÃO DE RETORNO NO CANTO INFERIOR DIREITO
+   ========================================================================== */
+const linkEditorModal = document.getElementById('link-editor-modal');
+const linkDisplayTextInput = document.getElementById('link-display-text');
+const linkTargetUrlInput = document.getElementById('link-target-url');
+const linkModalRemoveBtn = document.getElementById('link-modal-remove-btn');
+
+function createAnchorFromSelection() {
+  saveCurrentSelection();
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !editorCanvas.contains(sel.anchorNode)) {
+    showToast('Selecione o texto onde deseja criar a âncora.');
+    return;
+  }
+  if (!activePageId) return;
+
+  pushUndoState();
+  const range = sel.getRangeAt(0);
+  const anchorId = 'anc_' + Date.now();
+  const span = document.createElement('span');
+  span.className = 'editor-anchor-target';
+  span.id = anchorId;
+  span.dataset.anchorId = anchorId;
+
+  try {
+    range.surroundContents(span);
+  } catch (_) {
+    const frag = range.extractContents();
+    span.appendChild(frag);
+    range.insertNode(span);
+  }
+
+  const anchorLinkCode = `#anchor:${activePageId}:${anchorId}`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(anchorLinkCode).catch(() => {});
+  }
+
+  scheduleAutoSave();
+  showToast('Âncora criada e link copiado! Cole onde desejar.');
+}
+
+function openLinkEditorModal(existingLinkEl = null) {
+  saveCurrentSelection();
+  editingLinkElement = existingLinkEl;
+
+  if (existingLinkEl) {
+    document.getElementById('link-modal-title').textContent = 'Editar Link';
+    linkDisplayTextInput.value = existingLinkEl.textContent;
+    linkTargetUrlInput.value = existingLinkEl.getAttribute('data-anchor-href') || existingLinkEl.getAttribute('href') || '';
+    linkModalRemoveBtn.style.display = 'inline-block';
+  } else {
+    document.getElementById('link-modal-title').textContent = 'Inserir Link / Âncora';
+    const sel = window.getSelection();
+    const selectedText = (sel && sel.rangeCount > 0 && !sel.isCollapsed) ? sel.toString() : '';
+    linkDisplayTextInput.value = selectedText;
+    linkTargetUrlInput.value = '';
+    linkModalRemoveBtn.style.display = 'none';
+  }
+
+  linkEditorModal.classList.add('open');
+  setTimeout(() => {
+    if (!linkDisplayTextInput.value) linkDisplayTextInput.focus();
+    else linkTargetUrlInput.focus();
+  }, 30);
+}
+
+document.getElementById('anchor-btn')?.addEventListener('click', createAnchorFromSelection);
+document.getElementById('ft-anchor-btn')?.addEventListener('click', createAnchorFromSelection);
+
+document.getElementById('link-btn')?.addEventListener('click', () => openLinkEditorModal(null));
+document.getElementById('ft-link-btn')?.addEventListener('click', () => openLinkEditorModal(null));
+
+document.getElementById('link-modal-cancel-btn')?.addEventListener('click', () => {
+  linkEditorModal.classList.remove('open');
+  editingLinkElement = null;
+});
+
+document.getElementById('link-modal-remove-btn')?.addEventListener('click', () => {
+  if (editingLinkElement) {
+    pushUndoState();
+    const textNode = document.createTextNode(editingLinkElement.textContent);
+    editingLinkElement.replaceWith(textNode);
+    scheduleAutoSave();
+  }
+  linkEditorModal.classList.remove('open');
+  editingLinkElement = null;
+});
+
+document.getElementById('link-modal-save-btn')?.addEventListener('click', () => {
+  const displayText = linkDisplayTextInput.value.trim();
+  const targetUrl = linkTargetUrlInput.value.trim();
+  if (!targetUrl) {
+    showToast('Cole o link da âncora ou URL.');
+    return;
+  }
+
+  pushUndoState();
+
+  if (editingLinkElement) {
+    editingLinkElement.textContent = displayText || targetUrl;
+    editingLinkElement.setAttribute('data-anchor-href', targetUrl);
+    editingLinkElement.setAttribute('href', targetUrl);
+  } else {
+    restoreSavedSelection();
+    const sel = window.getSelection();
+    const linkEl = document.createElement('a');
+    linkEl.className = 'editor-anchor-link';
+    linkEl.setAttribute('data-anchor-href', targetUrl);
+    linkEl.setAttribute('href', targetUrl);
+    linkEl.textContent = displayText || (sel && !sel.isCollapsed ? sel.toString() : targetUrl);
+
+    if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      if (!sel.isCollapsed) range.deleteContents();
+      range.insertNode(linkEl);
+    } else {
+      editorCanvas.appendChild(linkEl);
+    }
+  }
+
+  linkEditorModal.classList.remove('open');
+  editingLinkElement = null;
+  scheduleAutoSave();
+});
+
+async function navigateToAnchorLink(href) {
+  if (!href) return;
+
+  if (href.startsWith('#anchor:')) {
+    const parts = href.split(':');
+    const targetPageId = parts[1];
+    const targetAnchorId = parts[2];
+
+    const editorContainer = document.getElementById('editor-container');
+    anchorReturnState = {
+      notebookId: activeNotebookId,
+      sectionId: activeSectionId,
+      pageId: activePageId,
+      scrollTop: editorContainer ? editorContainer.scrollTop : 0
+    };
+
+    if (targetPageId && targetPageId !== activePageId) {
+      await saveCurrentPageToSupabase();
+      const targetPage = pages.find(p => p.id === targetPageId);
+      if (!targetPage) {
+        showToast('Página da âncora não encontrada.');
+        return;
+      }
+      const targetSec = sections.find(s => s.id === targetPage.section_id);
+      if (targetSec) {
+        activeSectionId = targetSec.id;
+        activeNotebookId = targetSec.notebook_id;
+        expandedNotebookIds.add(targetSec.notebook_id);
+      }
+      activePageId = targetPage.id;
+      renderAllNav();
+    }
+
+    setTimeout(() => {
+      const targetEl = document.getElementById(targetAnchorId) || editorCanvas.querySelector(`[data-anchor-id="${targetAnchorId}"]`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetEl.classList.add('anchor-flash');
+        setTimeout(() => targetEl.classList.remove('anchor-flash'), 1800);
+        document.getElementById('anchor-return-bar').style.display = 'flex';
+      } else {
+        showToast('Trecho da âncora não localizado nesta página.');
+      }
+    }, 80);
+  } else {
+    window.open(href, '_blank', 'noopener');
+  }
+}
+
+document.getElementById('anchor-return-btn')?.addEventListener('click', async () => {
+  if (!anchorReturnState) return;
+  const prev = { ...anchorReturnState };
+  anchorReturnState = null;
+  document.getElementById('anchor-return-bar').style.display = 'none';
+
+  if (prev.pageId && prev.pageId !== activePageId) {
+    await saveCurrentPageToSupabase();
+    activeNotebookId = prev.notebookId;
+    activeSectionId = prev.sectionId;
+    activePageId = prev.pageId;
+    if (activeNotebookId) expandedNotebookIds.add(activeNotebookId);
+    renderAllNav();
+  }
+
+  setTimeout(() => {
+    const editorContainer = document.getElementById('editor-container');
+    if (editorContainer) {
+      editorContainer.scrollTo({ top: prev.scrollTop, behavior: 'smooth' });
+    }
+  }, 60);
+});
+
+document.getElementById('anchor-return-close')?.addEventListener('click', () => {
+  document.getElementById('anchor-return-bar').style.display = 'none';
+  anchorReturnState = null;
+});
+
+/* ==========================================================================
    EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, CÉLULAS DE TABELA E RECUO
    ========================================================================== */
 function saveCurrentSelection() {
@@ -1326,7 +1860,6 @@ function performUndo() {
   }
 }
 
-// Aplica formatação tanto em seleção de texto quanto em uma ou mais células selecionadas da tabela
 function applyFormatting(callback) {
   pushUndoState();
 
@@ -1428,34 +1961,36 @@ document.getElementById('ft-font-inc-btn')?.addEventListener('click', () => {
   applyFontSizeChange((parseInt(ftFontSizeInput.value, 10) || 15) + 1);
 });
 
+function executeBasicTextCommand(cmd) {
+  if (selectedCells.size > 0) {
+    pushUndoState();
+    selectedCells.forEach(cell => {
+      if (cmd === 'bold') cell.style.fontWeight = cell.style.fontWeight === 'bold' ? 'normal' : 'bold';
+      if (cmd === 'italic') cell.style.fontStyle = cell.style.fontStyle === 'italic' ? 'normal' : 'italic';
+      if (cmd === 'underline') cell.style.textDecoration = cell.style.textDecoration === 'underline' ? 'none' : 'underline';
+    });
+    scheduleAutoSave();
+    return;
+  }
+
+  const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
+  if (multiSpans.length > 0) {
+    pushUndoState();
+    multiSpans.forEach(sp => {
+      if (cmd === 'bold') sp.style.fontWeight = sp.style.fontWeight === 'bold' ? 'normal' : 'bold';
+      if (cmd === 'italic') sp.style.fontStyle = sp.style.fontStyle === 'italic' ? 'normal' : 'italic';
+      if (cmd === 'underline') sp.style.textDecoration = sp.style.textDecoration === 'underline' ? 'none' : 'underline';
+    });
+  } else {
+    pushUndoState();
+    document.execCommand(cmd, false, null);
+  }
+  scheduleAutoSave();
+}
+
 document.querySelectorAll('[data-cmd]').forEach(btn => {
   btn.addEventListener('click', () => {
-    const cmd = btn.getAttribute('data-cmd');
-
-    if (selectedCells.size > 0) {
-      pushUndoState();
-      selectedCells.forEach(cell => {
-        if (cmd === 'bold') cell.style.fontWeight = cell.style.fontWeight === 'bold' ? 'normal' : 'bold';
-        if (cmd === 'italic') cell.style.fontStyle = cell.style.fontStyle === 'italic' ? 'normal' : 'italic';
-        if (cmd === 'underline') cell.style.textDecoration = cell.style.textDecoration === 'underline' ? 'none' : 'underline';
-      });
-      scheduleAutoSave();
-      return;
-    }
-
-    const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
-    if (multiSpans.length > 0) {
-      pushUndoState();
-      multiSpans.forEach(sp => {
-        if (cmd === 'bold') sp.style.fontWeight = sp.style.fontWeight === 'bold' ? 'normal' : 'bold';
-        if (cmd === 'italic') sp.style.fontStyle = sp.style.fontStyle === 'italic' ? 'normal' : 'italic';
-        if (cmd === 'underline') sp.style.textDecoration = sp.style.textDecoration === 'underline' ? 'none' : 'underline';
-      });
-    } else {
-      pushUndoState();
-      document.execCommand(cmd, false, null);
-    }
-    scheduleAutoSave();
+    executeBasicTextCommand(btn.getAttribute('data-cmd'));
   });
 });
 
@@ -1547,33 +2082,51 @@ editorCanvas.addEventListener('mouseup', (e) => {
   updateFloatingTextMenu();
 });
 
+// Clique em links de âncora dentro do editor
+editorCanvas.addEventListener('click', (e) => {
+  const linkEl = e.target.closest('.editor-anchor-link');
+  if (linkEl) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.altKey) {
+      openLinkEditorModal(linkEl);
+    } else {
+      const href = linkEl.getAttribute('data-anchor-href') || linkEl.getAttribute('href');
+      navigateToAnchorLink(href);
+    }
+  }
+});
+
 /* ==========================================================================
-   ALINHAMENTO E RECUO (MOVIMENTA PARÁGRAFO INTEIRO DA LISTA)
+   ALINHAMENTO E RECUO
    ========================================================================== */
+function applyAlignment(align) {
+  pushUndoState();
+
+  if (selectedCells.size > 0) {
+    selectedCells.forEach(cell => cell.style.textAlign = align);
+    scheduleAutoSave();
+    return;
+  }
+
+  const sel = window.getSelection();
+  if (sel && sel.anchorNode) {
+    const block = getClosestBlock(sel.anchorNode);
+    if (block && block !== editorCanvas) {
+      block.style.textAlign = align;
+      if (align === 'center') { block.style.marginLeft = 'auto'; block.style.marginRight = 'auto'; }
+      else if (align === 'right') { block.style.marginLeft = 'auto'; block.style.marginRight = '0'; }
+      else { block.style.marginLeft = '0'; block.style.marginRight = 'auto'; }
+    } else {
+      document.execCommand('justify' + align.charAt(0).toUpperCase() + align.slice(1));
+    }
+  }
+  scheduleAutoSave();
+}
+
 document.querySelectorAll('[data-align]').forEach(btn => {
   btn.addEventListener('click', () => {
-    pushUndoState();
-    const align = btn.getAttribute('data-align');
-
-    if (selectedCells.size > 0) {
-      selectedCells.forEach(cell => cell.style.textAlign = align);
-      scheduleAutoSave();
-      return;
-    }
-
-    const sel = window.getSelection();
-    if (sel && sel.anchorNode) {
-      const block = getClosestBlock(sel.anchorNode);
-      if (block && block !== editorCanvas) {
-        block.style.textAlign = align;
-        if (align === 'center') { block.style.marginLeft = 'auto'; block.style.marginRight = 'auto'; }
-        else if (align === 'right') { block.style.marginLeft = 'auto'; block.style.marginRight = '0'; }
-        else { block.style.marginLeft = '0'; block.style.marginRight = 'auto'; }
-      } else {
-        document.execCommand('justify' + align.charAt(0).toUpperCase() + align.slice(1));
-      }
-    }
-    scheduleAutoSave();
+    applyAlignment(btn.getAttribute('data-align'));
   });
 });
 
@@ -1585,7 +2138,6 @@ function adjustParagraphIndent(deltaPx) {
   const range = sel.getRangeAt(0);
   const targetBlocks = new Set();
 
-  // Coleta todos os itens de lista (<li>) ou blocos abrangidos pela seleção
   editorCanvas.querySelectorAll('li, p, div, h1, h2, h3, blockquote').forEach(el => {
     if (el !== editorCanvas && !el.classList.contains('callout-box') && !el.classList.contains('col-resizer')) {
       if (sel.containsNode(el, true)) {
@@ -1599,7 +2151,6 @@ function adjustParagraphIndent(deltaPx) {
     if (singleBlock && singleBlock !== editorCanvas) targetBlocks.add(singleBlock);
   }
 
-  // Se selecionou todos os itens de uma <ul>, movimenta a lista inteira uniformemente
   targetBlocks.forEach(block => {
     if (block.tagName === 'LI' && block.parentElement?.classList.contains('custom-list')) {
       const currentMargin = parseInt(block.style.marginLeft || '0', 10);
@@ -1616,7 +2167,147 @@ function adjustParagraphIndent(deltaPx) {
 document.getElementById('indent-btn')?.addEventListener('click', () => adjustParagraphIndent(32));
 document.getElementById('outdent-btn')?.addEventListener('click', () => adjustParagraphIndent(-32));
 
+/* ==========================================================================
+   ATALHOS DE TECLADO CONFIGURÁVEIS + TECLAS DO EDITOR
+   ========================================================================== */
+const shortcutsModal = document.getElementById('shortcuts-modal');
+const shortcutsListEl = document.getElementById('shortcuts-list');
+
+function normalizeKeyEventToShortcut(e) {
+  const parts = [];
+  if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+
+  const ignoreKeys = ['Control', 'Alt', 'Shift', 'Meta'];
+  if (ignoreKeys.includes(e.key)) return null;
+
+  const keyName = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  parts.push(keyName);
+  return parts.join('+');
+}
+
+function renderShortcutsModalList(draftShortcuts) {
+  shortcutsListEl.innerHTML = '';
+  Object.keys(SHORTCUT_LABELS).forEach(actionKey => {
+    const row = document.createElement('div');
+    row.className = 'shortcut-row';
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'shortcut-action-name';
+    labelSpan.textContent = SHORTCUT_LABELS[actionKey];
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.readOnly = true;
+    input.className = 'shortcut-key-input';
+    input.dataset.action = actionKey;
+    input.value = draftShortcuts[actionKey] || '';
+    input.placeholder = 'Pressione teclas...';
+
+    input.addEventListener('keydown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        input.value = '';
+        return;
+      }
+      const combo = normalizeKeyEventToShortcut(e);
+      if (combo) input.value = combo;
+    });
+
+    row.appendChild(labelSpan);
+    row.appendChild(input);
+    shortcutsListEl.appendChild(row);
+  });
+}
+
+document.getElementById('shortcuts-btn')?.addEventListener('click', () => {
+  renderShortcutsModalList({ ...userShortcuts });
+  shortcutsModal.classList.add('open');
+});
+
+document.getElementById('reset-shortcuts-btn')?.addEventListener('click', () => {
+  renderShortcutsModalList({ ...DEFAULT_SHORTCUTS });
+});
+
+document.getElementById('shortcuts-modal-cancel-btn')?.addEventListener('click', () => {
+  shortcutsModal.classList.remove('open');
+});
+
+document.getElementById('shortcuts-modal-save-btn')?.addEventListener('click', async () => {
+  const updated = {};
+  shortcutsListEl.querySelectorAll('.shortcut-key-input').forEach(inp => {
+    updated[inp.dataset.action] = inp.value.trim();
+  });
+  userShortcuts = { ...DEFAULT_SHORTCUTS, ...updated };
+  shortcutsModal.classList.remove('open');
+
+  if (currentUser) {
+    setSyncStatus('saving', 'Salvando atalhos...');
+    if (shortcutsRowId) {
+      await sb.from('user_presets').update({ style_json: { shortcuts: userShortcuts } }).eq('id', shortcutsRowId);
+    } else {
+      const { data } = await sb.from('user_presets').insert({
+        user_id: currentUser.id,
+        name: '__SYS_SHORTCUTS__',
+        style_json: { shortcuts: userShortcuts }
+      }).select().single();
+      if (data) shortcutsRowId = data.id;
+    }
+    setSyncStatus('', 'Sincronizado');
+  }
+  showToast('Atalhos salvos com sucesso!');
+});
+
+function executeShortcutAction(action) {
+  switch (action) {
+    case 'bold': executeBasicTextCommand('bold'); break;
+    case 'italic': executeBasicTextCommand('italic'); break;
+    case 'underline': executeBasicTextCommand('underline'); break;
+    case 'textColor': openColorPalettePopover('text', null); break;
+    case 'highlight': openColorPalettePopover('highlight', null); break;
+    case 'alignLeft': applyAlignment('left'); break;
+    case 'alignCenter': applyAlignment('center'); break;
+    case 'alignRight': applyAlignment('right'); break;
+    case 'alignJustify': applyAlignment('justify'); break;
+    case 'toggleList': convertSelectionToCustomList('•', activeListColor); break;
+    case 'createAnchor': createAnchorFromSelection(); break;
+    case 'insertLink': openLinkEditorModal(null); break;
+  }
+}
+
 editorCanvas.addEventListener('keydown', (e) => {
+  // Verifica atalhos personalizados do usuário
+  const pressedCombo = normalizeKeyEventToShortcut(e);
+  if (pressedCombo) {
+    const matchedAction = Object.keys(userShortcuts).find(
+      act => userShortcuts[act] && userShortcuts[act].toLowerCase() === pressedCombo.toLowerCase()
+    );
+    if (matchedAction) {
+      e.preventDefault();
+      executeShortcutAction(matchedAction);
+      return;
+    }
+  }
+
+  // Enter dentro de lista: continuação automática ou saída da lista
+  if (e.key === 'Enter' && !e.shiftKey) {
+    const sel = window.getSelection();
+    if (sel && sel.anchorNode) {
+      const li = (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)?.closest('li');
+      if (li && editorCanvas.contains(li) && li.closest('ul.custom-list')) {
+        handleEnterInsideList(e, li);
+        return;
+      }
+    }
+  }
+
+  // Espaço após número + ., letra + . ou algarismo romano + . cria lista automaticamente
+  if (e.key === ' ') {
+    if (tryAutoConvertPrefixToList(e)) return;
+  }
+
   if (e.key === 'Tab') {
     e.preventDefault();
     adjustParagraphIndent(e.shiftKey ? -32 : 32);
@@ -1627,15 +2318,63 @@ editorCanvas.addEventListener('keydown', (e) => {
 });
 
 /* ==========================================================================
-   TABELAS: REDIMENSIONAMENTO, MULTI-SELEÇÃO E BOTÕES DE LINHA/COLUNA
+   TABELAS: MINI-GRADE INTERATIVA, ALINHAMENTO, REDIMENSIONAMENTO E CÉLULAS
    ========================================================================== */
-document.getElementById('insert-table-btn')?.addEventListener('click', () => {
-  pushUndoState();
-  const rows = parseInt(prompt('Número de linhas:', '3'), 10) || 3;
-  const cols = parseInt(prompt('Número de colunas:', '3'), 10) || 3;
+const tableGridPopover = document.getElementById('table-grid-popover');
+const tableSizeGrid = document.getElementById('table-size-grid');
+const tableGridLabel = document.getElementById('table-grid-label');
 
+function buildTableSizeGrid() {
+  if (!tableSizeGrid) return;
+  tableSizeGrid.innerHTML = '';
+  const maxRows = 10;
+  const maxCols = 10;
+
+  for (let r = 1; r <= maxRows; r++) {
+    for (let c = 1; c <= maxCols; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'table-grid-cell';
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+
+      cell.addEventListener('mouseenter', () => {
+        tableGridLabel.textContent = `Inserir Tabela: ${r} × ${c}`;
+        tableSizeGrid.querySelectorAll('.table-grid-cell').forEach(el => {
+          const er = parseInt(el.dataset.row, 10);
+          const ec = parseInt(el.dataset.col, 10);
+          el.classList.toggle('highlighted', er <= r && ec <= c);
+        });
+      });
+
+      cell.addEventListener('mousedown', (e) => e.preventDefault());
+      cell.addEventListener('click', (e) => {
+        e.stopPropagation();
+        tableGridPopover.style.display = 'none';
+        restoreSavedSelection();
+        insertTableWithDimensions(r, c);
+      });
+
+      tableSizeGrid.appendChild(cell);
+    }
+  }
+}
+
+document.getElementById('insert-table-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  saveCurrentSelection();
+  tableGridLabel.textContent = 'Inserir Tabela: 0 × 0';
+  tableSizeGrid?.querySelectorAll('.table-grid-cell').forEach(el => el.classList.remove('highlighted'));
+  positionPopoverBelow(tableGridPopover, e.currentTarget);
+});
+
+document.getElementById('close-table-grid-popover')?.addEventListener('click', () => {
+  tableGridPopover.style.display = 'none';
+});
+
+function insertTableWithDimensions(rows, cols) {
+  pushUndoState();
   const table = document.createElement('table');
-  table.className = 'editor-table';
+  table.className = 'editor-table align-left';
   const tbody = document.createElement('tbody');
 
   for (let r = 0; r < rows; r++) {
@@ -1656,7 +2395,7 @@ document.getElementById('insert-table-btn')?.addEventListener('click', () => {
 
   rebindDynamicElements();
   scheduleAutoSave();
-});
+}
 
 function setupTableInteractions(table) {
   table.querySelectorAll('td, th').forEach(cell => {
@@ -1748,7 +2487,18 @@ function showTableMenu(table) {
   menu.style.left = Math.max(16, rect.left) + 'px';
 }
 
-// Adicionar Linha Acima
+function setActiveTableAlignment(align) {
+  if (!activeTable) return;
+  pushUndoState();
+  activeTable.classList.remove('align-left', 'align-center', 'align-right');
+  activeTable.classList.add('align-' + align);
+  scheduleAutoSave();
+}
+
+document.getElementById('tbl-align-left')?.addEventListener('click', () => setActiveTableAlignment('left'));
+document.getElementById('tbl-align-center')?.addEventListener('click', () => setActiveTableAlignment('center'));
+document.getElementById('tbl-align-right')?.addEventListener('click', () => setActiveTableAlignment('right'));
+
 document.getElementById('tbl-add-row-above')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1764,7 +2514,6 @@ document.getElementById('tbl-add-row-above')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-// Adicionar Linha Abaixo
 document.getElementById('tbl-add-row-below')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1780,7 +2529,6 @@ document.getElementById('tbl-add-row-below')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-// Adicionar Coluna à Esquerda
 document.getElementById('tbl-add-col-left')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1794,7 +2542,6 @@ document.getElementById('tbl-add-col-left')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-// Adicionar Coluna à Direita
 document.getElementById('tbl-add-col-right')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1808,7 +2555,6 @@ document.getElementById('tbl-add-col-right')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-// Excluir Linha
 document.getElementById('tbl-del-row')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1817,7 +2563,6 @@ document.getElementById('tbl-del-row')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-// Excluir Coluna
 document.getElementById('tbl-del-col')?.addEventListener('click', () => {
   if (!activeTable || !activeCell) return;
   pushUndoState();
@@ -1827,7 +2572,6 @@ document.getElementById('tbl-del-col')?.addEventListener('click', () => {
   scheduleAutoSave();
 });
 
-// Cor de Fundo da Célula
 document.getElementById('tbl-cell-bg')?.addEventListener('input', (e) => {
   const color = e.target.value;
   if (selectedCells.size > 0) selectedCells.forEach(c => c.style.backgroundColor = color);
@@ -1835,7 +2579,6 @@ document.getElementById('tbl-cell-bg')?.addEventListener('input', (e) => {
   scheduleAutoSave();
 });
 
-// Excluir Tabela
 document.getElementById('tbl-del-table')?.addEventListener('click', () => {
   if (!activeTable) return;
   pushUndoState();
@@ -1845,7 +2588,7 @@ document.getElementById('tbl-del-table')?.addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   UPLOAD AUTOMÁTICO DE IMAGENS COLADAS (CTRL+V) NO SUPABASE STORAGE
+   IMAGENS: UPLOAD AUTOMÁTICO E SELEÇÃO LIMPA (DESMARCA AO CLICAR FORA)
    ========================================================================== */
 editorCanvas.addEventListener('paste', async (e) => {
   const items = (e.clipboardData || e.originalEvent.clipboardData)?.items;
@@ -1898,10 +2641,23 @@ function createResizableImage(src) {
   setupImageResizer(wrapper);
 }
 
+function clearImageSelections() {
+  document.querySelectorAll('.resizable-img-wrapper.selected').forEach(w => w.classList.remove('selected'));
+}
+
 function setupImageResizer(wrapper) {
+  if (wrapper.dataset.resizerBound === '1') return;
+  wrapper.dataset.resizerBound = '1';
+
+  wrapper.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    clearImageSelections();
+    wrapper.classList.add('selected');
+  });
+
   wrapper.addEventListener('click', (e) => {
     e.stopPropagation();
-    editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(w => w.classList.remove('selected'));
+    clearImageSelections();
     wrapper.classList.add('selected');
   });
 
@@ -1909,6 +2665,7 @@ function setupImageResizer(wrapper) {
     handle.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      wrapper.classList.add('selected');
       const startX = e.clientX;
       const startWidth = wrapper.offsetWidth;
       const isLeft = handle.classList.contains('nw') || handle.classList.contains('sw');
@@ -1927,6 +2684,13 @@ function setupImageResizer(wrapper) {
     });
   });
 }
+
+// Remove marcação da imagem ao clicar em qualquer outra parte da tela
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('.resizable-img-wrapper')) {
+    clearImageSelections();
+  }
+});
 
 /* ==========================================================================
    MINI MENUS FLUTUANTES, REBIND DE MARCADORES E AUTO-SAVE
@@ -1975,7 +2739,6 @@ function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.editor-table').forEach(setupTableInteractions);
   editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
 
-  // 1º clique seleciona o marcador; 2º clique no mesmo marcador seleciona toda a lista
   editorCanvas.querySelectorAll('.list-bullet-marker').forEach(bullet => {
     bullet.onclick = (e) => {
       e.stopPropagation();
@@ -2010,6 +2773,7 @@ document.addEventListener('click', (e) => {
       !e.target.closest('#styles-menu-btn') &&
       !e.target.closest('#callouts-menu-btn') &&
       !e.target.closest('#list-menu-btn') &&
+      !e.target.closest('#insert-table-btn') &&
       !e.target.closest('.list-bullet-marker')) {
     closeAllPopovers();
     clearBulletSelections();
