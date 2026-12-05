@@ -792,6 +792,12 @@ select.tool-select {
   color: #3c4043;
   border-left: 2px solid #d0d7de;
 }
+/* Subpágina Nível 2 (novo subnível) */
+.subpage-item-lvl2 {
+  margin-left: 36px;
+  font-size: 12.5px;
+  opacity: 0.94;
+}
 
 .subpage-item.active {
   background-color: var(--primary-soft);
