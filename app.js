@@ -16,8 +16,8 @@ let expandedNotebookIds = new Set();
 let activeSectionId = null;
 let activePageId = null;
 
-// Controle do Modal Centralizado (Criar Caderno / Editar Caderno, Seção ou Página)
-let modalState = null; // { mode: 'create-notebook' | 'edit', type: 'notebook' | 'section' | 'page', id?: string }
+// Controle do Modal Centralizado
+let modalState = null;
 
 // Paletas de 6 cores persistentes no Supabase (user_presets)
 const DEFAULT_TEXT_COLORS = ['#1c1b1f', '#d32f2f', '#1976d2', '#2e7d32', '#ed6c02', '#7b1fa2'];
@@ -30,7 +30,7 @@ let activePaletteType = null; // 'text' | 'highlight'
 let isEditingPalette = false;
 let editingSwatchIndex = null;
 
-// Preservação de Seleção ao clicar nos inputs de tamanho da fonte
+// Preservação de Seleção
 let savedSelectionRange = null;
 
 let undoStack = [];
@@ -105,7 +105,6 @@ async function loadAllFromSupabase() {
   pages = pageRes.data || [];
   const allPresets = preRes.data || [];
 
-  // Separa paletas de cores salvas no Supabase dos estilos de texto
   const txtPalRow = allPresets.find(p => p.name === '__SYS_TEXT_PALETTE__');
   if (txtPalRow && Array.isArray(txtPalRow.style_json?.colors)) {
     textColorPalette = txtPalRow.style_json.colors;
@@ -248,7 +247,6 @@ document.getElementById('item-modal-save-btn').addEventListener('click', async (
   setSyncStatus('saving', 'Salvando...');
 
   if (modalState.mode === 'create-notebook') {
-    // Cria o caderno em branco (sem nenhuma seção pré-definida)
     const chosenColor = itemModalColorInput.value;
     const { data: nb, error } = await sb.from('notebooks').insert({
       user_id: currentUser.id,
@@ -299,7 +297,6 @@ document.getElementById('item-modal-save-btn').addEventListener('click', async (
   closeItemModal();
 });
 
-// Exclusão com Pop-up de Confirmação Centralizado
 itemModalDeleteBtn.addEventListener('click', () => {
   if (!modalState || modalState.mode !== 'edit') return;
   const { type, id } = modalState;
@@ -396,7 +393,6 @@ function renderNotebooksTree() {
     nbRow.draggable = true;
     nbRow.style.borderLeft = `4px solid ${nbColor}`;
 
-    // Sem bolinha colorida ao lado do nome
     nbRow.innerHTML = `
       <span class="nb-caret">${isExpanded ? '▼' : '▶'}</span>
       <span class="item-title">${escapeHtml(nb.name)}</span>
@@ -423,7 +419,6 @@ function renderNotebooksTree() {
       renderAllNav();
     });
 
-    // Criar nova seção dentro deste caderno
     nbRow.querySelector('.add-sec-btn').addEventListener('click', async (e) => {
       e.stopPropagation();
       const name = prompt(`Nova seção em "${nb.name}":`, 'Nova Seção');
@@ -701,6 +696,7 @@ function renderPaletteSwatches() {
     btn.style.backgroundColor = hex;
     btn.title = isEditingPalette ? 'Clique para alterar esta cor' : hex;
 
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (isEditingPalette) {
@@ -784,21 +780,16 @@ if (removeHlBtn) {
     const sel = window.getSelection();
     const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
 
-    // Caso 1: Multi-seleção com Ctrl
     if (multiSpans.length > 0) {
       multiSpans.forEach(el => {
         el.style.backgroundColor = '';
         el.querySelectorAll('*').forEach(child => child.style.backgroundColor = '');
       });
-    } 
-    // Caso 2: Seleção normal de texto
-    else if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-      // Remove fundo usando o motor nativo do contenteditable (quebra spans parciais automaticamente)
+    } else if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
       document.execCommand('styleWithCSS', false, true);
       document.execCommand('hiliteColor', false, 'rgba(0, 0, 0, 0)');
       document.execCommand('backColor', false, 'rgba(0, 0, 0, 0)');
 
-      // Garante que qualquer span remanescente dentro ou exatamente na seleção tenha o fundo limpo
       const range = sel.getRangeAt(0);
       let container = range.commonAncestorContainer;
       if (container.nodeType === 3) container = container.parentElement;
@@ -819,6 +810,29 @@ if (removeHlBtn) {
     scheduleAutoSave();
   });
 }
+
+document.getElementById('text-color-menu-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('text', e.currentTarget);
+});
+document.getElementById('highlight-color-menu-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('highlight', e.currentTarget);
+});
+document.getElementById('ft-text-color-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('text', e.currentTarget);
+});
+document.getElementById('ft-highlight-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openColorPalettePopover('highlight', e.currentTarget);
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#color-palette-popover') && !e.target.closest('.icon-only-color-btn')) {
+    colorPalettePopover.style.display = 'none';
+  }
+});
 
 /* ==========================================================================
    EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, TAMANHO DA FONTE E ESPAÇAMENTO
@@ -883,7 +897,6 @@ function applyFormatting(callback) {
   scheduleAutoSave();
 }
 
-// Função dedicada de tamanho de fonte que corrige o espaçamento vertical (line-height) ao diminuir
 function applyFontSizeChange(newSizePx) {
   const size = Math.max(5, Math.min(120, parseInt(newSizePx, 10) || 15));
   document.getElementById('font-size-input').value = size;
@@ -894,13 +907,11 @@ function applyFontSizeChange(newSizePx) {
   applyFormatting(el => {
     el.style.fontSize = size + 'px';
     el.style.lineHeight = '1.35';
-    // Limpa tamanhos antigos de filhos internos para não manter altura de linha fantasma
     el.querySelectorAll('*').forEach(child => {
       if (child.style.fontSize) child.style.fontSize = size + 'px';
       child.style.lineHeight = '1.35';
     });
 
-    // Ajusta o line-height do bloco pai caso todo o conteúdo dele tenha sido reduzido
     const parentBlock = getClosestBlock(el);
     if (parentBlock && parentBlock !== editorCanvas) {
       parentBlock.style.lineHeight = '1.35';
@@ -908,7 +919,6 @@ function applyFontSizeChange(newSizePx) {
   });
 }
 
-// Controles de tamanho na barra superior
 const fontSizeInput = document.getElementById('font-size-input');
 fontSizeInput.addEventListener('mousedown', saveCurrentSelection);
 fontSizeInput.addEventListener('change', () => applyFontSizeChange(fontSizeInput.value));
@@ -929,7 +939,6 @@ document.getElementById('font-inc-btn').addEventListener('click', () => {
   applyFontSizeChange((parseInt(fontSizeInput.value, 10) || 15) + 1);
 });
 
-// Controles de tamanho no Menu Flutuante
 const ftFontSizeInput = document.getElementById('ft-font-size-input');
 ftFontSizeInput.addEventListener('mousedown', saveCurrentSelection);
 ftFontSizeInput.addEventListener('change', () => applyFontSizeChange(ftFontSizeInput.value));
@@ -1056,7 +1065,6 @@ document.getElementById('preset-styles-select').addEventListener('change', (e) =
 editorCanvas.addEventListener('mouseup', (e) => {
   saveCurrentSelection();
 
-  // Sincroniza o indicador numérico do tamanho da fonte com o trecho selecionado
   const sel = window.getSelection();
   if (sel && sel.anchorNode) {
     const node = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
