@@ -23,7 +23,9 @@
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14), 0 4px 8px rgba(0, 0, 0, 0.08);
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   outline-color: var(--md-primary);
 }
@@ -34,6 +36,7 @@ body {
   font-family: var(--default-font);
   background: var(--md-bg-canvas);
   color: var(--md-text-primary);
+  height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -78,7 +81,10 @@ body {
 /* ================= TELA DE LOGIN ================= */
 #login-screen {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: var(--md-bg-canvas);
   display: flex;
   align-items: center;
@@ -215,6 +221,23 @@ input.tb-size-input {
   cursor: pointer;
 }
 
+.tbl-color-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.tbl-cell-bg-input {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+
 #sync-badge {
   font-size: 11.5px;
   padding: 4px 10px;
@@ -232,7 +255,7 @@ input.tb-size-input {
   color: #b71c1c;
 }
 
-/* ================= POPOVERS (PALETA, LISTA, ESTILOS, DESTAQUES) ================= */
+/* ================= POPOVERS ================= */
 .custom-popover {
   position: fixed;
   background: var(--md-surface);
@@ -624,7 +647,10 @@ input.tb-size-input {
 /* ================= MODAIS CENTRALIZADOS ================= */
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: rgba(28, 27, 31, 0.45);
   display: none;
   align-items: center;
@@ -793,7 +819,7 @@ input.tb-size-input {
   background: var(--md-surface);
   border-radius: 14px;
   padding: 28px 36px 90px 36px;
-  min-height: calc(100dvh - 96px);
+  min-height: calc(100vh - 96px);
 }
 
 #page-header-area {
@@ -833,7 +859,6 @@ input.tb-size-input {
   border-radius: 2px;
 }
 
-/* Caixa de Destaque com Rótulo Superior Esquerdo */
 .callout-box {
   position: relative;
   display: block;
@@ -869,7 +894,6 @@ input.tb-size-input {
   user-select: none;
 }
 
-/* Listas e Seleção de Marcadores */
 .custom-list {
   list-style: none;
   padding-left: 24px;
@@ -901,7 +925,6 @@ input.tb-size-input {
   outline: 1.5px solid var(--md-primary);
 }
 
-/* Tabelas */
 .editor-table {
   border-collapse: collapse;
   margin: 12px 0;
@@ -937,7 +960,6 @@ input.tb-size-input {
   background: var(--md-primary);
 }
 
-/* Imagens Redimensionáveis */
 .resizable-img-wrapper {
   display: inline-block;
   position: relative;
