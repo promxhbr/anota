@@ -1,5 +1,5 @@
 /* ==========================================================================
-   CONFIGURAÇÃO SUPABASE (PREENCHA COM SUAS CHAVES)
+   CONFIGURAÇÃO SUPABASE
    ========================================================================== */
 const SUPABASE_URL = 'https://wuxbfrieralsyliiptpi.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_efYHIBlj5S8drFrD-xaFlA_exgtylju';
@@ -12,8 +12,12 @@ let pages = [];
 let presets = [];
 
 let activeNotebookId = null;
+let expandedNotebookIds = new Set();
 let activeSectionId = null;
 let activePageId = null;
+
+// Controle do Modal de Edição e Exclusão
+let editingTarget = null; // { type: 'notebook' | 'section' | 'page', id: string }
 
 let undoStack = [];
 const MAX_UNDO = 40;
@@ -110,6 +114,8 @@ async function loadAllFromSupabase() {
   }
 
   activeNotebookId = notebooks[0]?.id || null;
+  if (activeNotebookId) expandedNotebookIds.add(activeNotebookId);
+
   const firstSec = sections.find(s => s.notebook_id === activeNotebookId);
   activeSectionId = firstSec?.id || null;
   const firstPage = pages.find(p => p.section_id === activeSectionId);
@@ -146,144 +152,345 @@ async function saveCurrentPageToSupabase() {
 }
 
 /* ==========================================================================
-   RENDERIZAÇÃO E DRAG-AND-DROP (CADERNOS, SEÇÕES, PÁGINAS E SUBPÁGINAS)
+   MODAL DE EDIÇÃO E POPUP CENTRALIZADO DE EXCLUSÃO
+   ========================================================================== */
+const editModal = document.getElementById('edit-item-modal');
+const editModalTitle = document.getElementById('edit-modal-title');
+const editItemNameInput = document.getElementById('edit-item-name');
+const editColorGroup = document.getElementById('edit-color-group');
+const editItemColorInput = document.getElementById('edit-item-color');
+
+const confirmDeleteModal = document.getElementById('confirm-delete-modal');
+const confirmDeleteMsg = document.getElementById('confirm-delete-msg');
+
+function openEditModal(type, id) {
+  editingTarget = { type, id };
+
+  if (type === 'notebook') {
+    const nb = notebooks.find(n => n.id === id);
+    if (!nb) return;
+    editModalTitle.textContent = 'Editar Caderno';
+    editItemNameInput.value = nb.name;
+    editColorGroup.style.display = 'flex';
+    const currentColor = nb.color || '#2563eb';
+    editItemColorInput.value = currentColor;
+    updateSelectedSwatch(currentColor);
+  } else if (type === 'section') {
+    const sec = sections.find(s => s.id === id);
+    if (!sec) return;
+    editModalTitle.textContent = 'Editar Seção';
+    editItemNameInput.value = sec.name;
+    editColorGroup.style.display = 'none';
+  } else if (type === 'page') {
+    const pg = pages.find(p => p.id === id);
+    if (!pg) return;
+    editModalTitle.textContent = pg.is_subpage ? 'Editar Subpágina' : 'Editar Página';
+    editItemNameInput.value = pg.title;
+    editColorGroup.style.display = 'none';
+  }
+
+  editModal.classList.add('open');
+  editItemNameInput.focus();
+  editItemNameInput.select();
+}
+
+function closeEditModal() {
+  editModal.classList.remove('open');
+  editingTarget = null;
+}
+
+function updateSelectedSwatch(hex) {
+  document.querySelectorAll('#notebook-color-swatches .swatch-btn').forEach(btn => {
+    btn.classList.toggle('selected', btn.dataset.color.toLowerCase() === hex.toLowerCase());
+  });
+}
+
+document.querySelectorAll('#notebook-color-swatches .swatch-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const color = btn.dataset.color;
+    editItemColorInput.value = color;
+    updateSelectedSwatch(color);
+  });
+});
+
+editItemColorInput.addEventListener('input', (e) => {
+  updateSelectedSwatch(e.target.value);
+});
+
+document.getElementById('edit-modal-cancel-btn').addEventListener('click', closeEditModal);
+
+document.getElementById('edit-modal-save-btn').addEventListener('click', async () => {
+  if (!editingTarget) return;
+  const newName = editItemNameInput.value.trim();
+  if (!newName) return;
+
+  const { type, id } = editingTarget;
+  setSyncStatus('saving', 'Salvando...');
+
+  if (type === 'notebook') {
+    const nb = notebooks.find(n => n.id === id);
+    if (nb) {
+      nb.name = newName;
+      nb.color = editItemColorInput.value;
+      renderAllNav();
+      await sb.from('notebooks').update({ name: nb.name, color: nb.color }).eq('id', nb.id);
+    }
+  } else if (type === 'section') {
+    const sec = sections.find(s => s.id === id);
+    if (sec) {
+      sec.name = newName;
+      renderNotebooksTree();
+      await sb.from('sections').update({ name: sec.name }).eq('id', sec.id);
+    }
+  } else if (type === 'page') {
+    const pg = pages.find(p => p.id === id);
+    if (pg) {
+      pg.title = newName;
+      if (pg.id === activePageId) {
+        document.getElementById('page-title-input').value = pg.title;
+      }
+      renderPagesList();
+      await sb.from('pages').update({ title: pg.title }).eq('id', pg.id);
+    }
+  }
+
+  setSyncStatus('', 'Sincronizado');
+  closeEditModal();
+});
+
+// Abre o popup centralizado de confirmação de exclusão
+document.getElementById('edit-modal-delete-btn').addEventListener('click', () => {
+  if (!editingTarget) return;
+  const { type, id } = editingTarget;
+
+  if (type === 'notebook') {
+    if (notebooks.length <= 1) {
+      alert('Mantenha pelo menos um caderno.');
+      return;
+    }
+    const nb = notebooks.find(n => n.id === id);
+    confirmDeleteMsg.textContent = `Deseja realmente excluir o caderno "${nb?.name}" e todas as suas seções e páginas?`;
+  } else if (type === 'section') {
+    const sec = sections.find(s => s.id === id);
+    const siblings = sections.filter(s => s.notebook_id === sec?.notebook_id);
+    if (siblings.length <= 1) {
+      alert('Mantenha pelo menos uma seção neste caderno.');
+      return;
+    }
+    confirmDeleteMsg.textContent = `Deseja realmente excluir a seção "${sec?.name}" e todas as suas páginas?`;
+  } else if (type === 'page') {
+    const pg = pages.find(p => p.id === id);
+    const siblings = pages.filter(p => p.section_id === pg?.section_id);
+    if (siblings.length <= 1) {
+      alert('Mantenha pelo menos uma página nesta seção.');
+      return;
+    }
+    confirmDeleteMsg.textContent = `Deseja realmente excluir "${pg?.title}"?`;
+  }
+
+  confirmDeleteModal.classList.add('open');
+});
+
+document.getElementById('confirm-del-cancel-btn').addEventListener('click', () => {
+  confirmDeleteModal.classList.remove('open');
+});
+
+document.getElementById('confirm-del-ok-btn').addEventListener('click', async () => {
+  if (!editingTarget) return;
+  const { type, id } = editingTarget;
+  setSyncStatus('saving', 'Excluindo...');
+
+  if (type === 'notebook') {
+    await sb.from('notebooks').delete().eq('id', id);
+    notebooks = notebooks.filter(n => n.id !== id);
+    sections = sections.filter(s => s.notebook_id !== id);
+    expandedNotebookIds.delete(id);
+    if (activeNotebookId === id) {
+      activeNotebookId = notebooks[0]?.id || null;
+      if (activeNotebookId) expandedNotebookIds.add(activeNotebookId);
+      activeSectionId = sections.find(s => s.notebook_id === activeNotebookId)?.id || null;
+      activePageId = pages.find(p => p.section_id === activeSectionId)?.id || null;
+    }
+    renderAllNav();
+  } else if (type === 'section') {
+    const sec = sections.find(s => s.id === id);
+    await sb.from('sections').delete().eq('id', id);
+    sections = sections.filter(s => s.id !== id);
+    pages = pages.filter(p => p.section_id !== id);
+    if (activeSectionId === id) {
+      const rem = sections.filter(s => s.notebook_id === sec?.notebook_id);
+      activeSectionId = rem[0]?.id || null;
+      activePageId = pages.find(p => p.section_id === activeSectionId)?.id || null;
+    }
+    renderAllNav();
+  } else if (type === 'page') {
+    const pg = pages.find(p => p.id === id);
+    await sb.from('pages').delete().eq('id', id);
+    pages = pages.filter(p => p.id !== id);
+    if (activePageId === id) {
+      const rem = pages.filter(p => p.section_id === pg?.section_id);
+      activePageId = rem[0]?.id || null;
+    }
+    renderPagesList();
+    loadActivePageIntoEditor();
+  }
+
+  setSyncStatus('', 'Sincronizado');
+  confirmDeleteModal.classList.remove('open');
+  closeEditModal();
+});
+
+/* ==========================================================================
+   ÁRVORE DE CADERNOS + SEÇÕES EXPANSÍVEIS ABAIXO DO CADERNO
    ========================================================================== */
 function renderAllNav() {
-  renderNotebooksList();
-  renderSectionsList();
+  renderNotebooksTree();
   renderPagesList();
   loadActivePageIntoEditor();
 }
 
-function renderNotebooksList() {
-  const list = document.getElementById('notebooks-list');
-  list.innerHTML = '';
-  notebooks.forEach((nb, idx) => {
-    const li = document.createElement('li');
-    li.className = 'tree-item' + (nb.id === activeNotebookId ? ' active' : '');
-    li.draggable = true;
+function renderNotebooksTree() {
+  const tree = document.getElementById('notebooks-tree-list');
+  tree.innerHTML = '';
 
-    li.innerHTML = `
-      <span class="nb-color-dot" style="background:${nb.color || '#2563eb'}"></span>
+  notebooks.forEach((nb, nbIdx) => {
+    const isExpanded = expandedNotebookIds.has(nb.id);
+    const isNbActive = nb.id === activeNotebookId;
+    const nbColor = nb.color || '#2563eb';
+
+    const groupLi = document.createElement('li');
+    groupLi.className = 'notebook-group';
+
+    // Linha do Caderno
+    const nbRow = document.createElement('div');
+    nbRow.className = 'tree-item notebook-row' + (isExpanded ? ' expanded' : '') + (isNbActive ? ' active' : '');
+    nbRow.draggable = true;
+    nbRow.style.borderLeft = `4px solid ${nbColor}`;
+
+    nbRow.innerHTML = `
+      <span class="nb-caret">${isExpanded ? '▼' : '▶'}</span>
+      <span class="nb-color-dot" style="background:${nbColor}"></span>
       <span class="item-title">${escapeHtml(nb.name)}</span>
       <div class="item-actions">
-        <input type="color" value="${nb.color || '#2563eb'}" class="nb-color-input">
-        <button class="mini-icon-btn del-btn">✕</button>
+        <button class="mini-icon-btn add-sec-btn" title="Nova Seção neste Caderno">+</button>
+        <button class="mini-icon-btn edit-btn" title="Editar Caderno">✎</button>
       </div>
     `;
 
-    li.addEventListener('click', (e) => {
-      if (e.target.classList.contains('nb-color-input') || e.target.classList.contains('del-btn')) return;
-      activeNotebookId = nb.id;
-      const sec = sections.find(s => s.notebook_id === nb.id);
-      activeSectionId = sec?.id || null;
-      const pg = pages.find(p => p.section_id === activeSectionId);
-      activePageId = pg?.id || null;
+    // Clicar no caderno expande/recolhe suas seções abaixo dele e seleciona a primeira seção
+    nbRow.addEventListener('click', (e) => {
+      if (e.target.closest('.item-actions')) return;
+
+      if (expandedNotebookIds.has(nb.id) && activeNotebookId === nb.id) {
+        expandedNotebookIds.delete(nb.id);
+      } else {
+        expandedNotebookIds.add(nb.id);
+        activeNotebookId = nb.id;
+        const nbSecs = sections.filter(s => s.notebook_id === nb.id);
+        if (!nbSecs.some(s => s.id === activeSectionId)) {
+          activeSectionId = nbSecs[0]?.id || null;
+          activePageId = pages.find(p => p.section_id === activeSectionId)?.id || null;
+        }
+      }
       renderAllNav();
     });
 
-    li.querySelector('.item-title').addEventListener('dblclick', async (e) => {
+    // Adicionar nova seção dentro deste caderno
+    nbRow.querySelector('.add-sec-btn').addEventListener('click', async (e) => {
       e.stopPropagation();
-      const newName = prompt('Novo nome do Caderno:', nb.name);
-      if (newName && newName.trim()) {
-        nb.name = newName.trim();
-        renderNotebooksList();
-        await sb.from('notebooks').update({ name: nb.name }).eq('id', nb.id);
-      }
+      const name = prompt(`Nova seção em "${nb.name}":`, 'Nova Seção');
+      if (!name || !name.trim()) return;
+
+      const nbSecs = sections.filter(s => s.notebook_id === nb.id);
+      const { data: sec } = await sb.from('sections').insert({
+        user_id: currentUser.id, notebook_id: nb.id, name: name.trim(), position: nbSecs.length
+      }).select().single();
+      sections.push(sec);
+
+      const { data: pg } = await sb.from('pages').insert({
+        user_id: currentUser.id, section_id: sec.id, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, position: 0
+      }).select().single();
+      pages.push(pg);
+
+      expandedNotebookIds.add(nb.id);
+      activeNotebookId = nb.id;
+      activeSectionId = sec.id;
+      activePageId = pg.id;
+      renderAllNav();
     });
 
-    li.querySelector('.nb-color-input').addEventListener('change', async (e) => {
-      nb.color = e.target.value;
-      renderNotebooksList();
-      await sb.from('notebooks').update({ color: nb.color }).eq('id', nb.id);
-    });
-
-    li.querySelector('.del-btn').addEventListener('click', async (e) => {
+    // Botão Editar Caderno
+    nbRow.querySelector('.edit-btn').addEventListener('click', (e) => {
       e.stopPropagation();
-      if (notebooks.length <= 1) return alert('Mantenha pelo menos um caderno.');
-      if (confirm(`Excluir o caderno "${nb.name}"?`)) {
-        await sb.from('notebooks').delete().eq('id', nb.id);
-        notebooks = notebooks.filter(n => n.id !== nb.id);
-        activeNotebookId = notebooks[0].id;
-        activeSectionId = sections.find(s => s.notebook_id === activeNotebookId)?.id || null;
-        activePageId = pages.find(p => p.section_id === activeSectionId)?.id || null;
-        renderAllNav();
-      }
+      openEditModal('notebook', nb.id);
     });
 
-    setupVerticalDragDrop(li, idx, notebooks, async () => {
-      renderNotebooksList();
+    // Drag & Drop vertical dos Cadernos
+    setupVerticalDragDrop(nbRow, nbIdx, notebooks, async () => {
+      renderNotebooksTree();
       await Promise.all(notebooks.map((item, i) =>
         sb.from('notebooks').update({ position: i }).eq('id', item.id)
       ));
     });
 
-    list.appendChild(li);
-  });
-}
+    groupLi.appendChild(nbRow);
 
-function renderSectionsList() {
-  const list = document.getElementById('sections-list');
-  list.innerHTML = '';
-  const nb = notebooks.find(n => n.id === activeNotebookId);
-  if (!nb) return;
+    // Lista de Seções abaixo do Caderno (quando expandido)
+    if (isExpanded) {
+      const secUl = document.createElement('ul');
+      secUl.className = 'nested-sections-list';
+      secUl.style.borderLeftColor = nbColor;
 
-  const nbSections = sections.filter(s => s.notebook_id === nb.id);
-  nbSections.forEach((sec, idx) => {
-    const li = document.createElement('li');
-    li.className = 'tree-item' + (sec.id === activeSectionId ? ' active' : '');
-    li.draggable = true;
+      const nbSections = sections.filter(s => s.notebook_id === nb.id);
+      nbSections.forEach((sec, secIdx) => {
+        const secLi = document.createElement('li');
+        const isSecActive = sec.id === activeSectionId;
+        secLi.className = 'tree-item section-row' + (isSecActive ? ' active' : '');
+        secLi.draggable = true;
 
-    li.innerHTML = `
-      <span style="color:${nb.color}">📑</span>
-      <span class="item-title">${escapeHtml(sec.name)}</span>
-      <div class="item-actions">
-        <button class="mini-icon-btn del-btn">✕</button>
-      </div>
-    `;
+        if (isSecActive) {
+          secLi.style.borderColor = nbColor;
+        }
 
-    li.addEventListener('click', (e) => {
-      if (e.target.classList.contains('del-btn')) return;
-      activeSectionId = sec.id;
-      activePageId = pages.find(p => p.section_id === sec.id)?.id || null;
-      renderSectionsList();
-      renderPagesList();
-      loadActivePageIntoEditor();
-    });
+        secLi.innerHTML = `
+          <span style="color:${nbColor}">📑</span>
+          <span class="item-title">${escapeHtml(sec.name)}</span>
+          <div class="item-actions">
+            <button class="mini-icon-btn edit-btn" title="Editar Seção">✎</button>
+          </div>
+        `;
 
-    li.querySelector('.item-title').addEventListener('dblclick', async (e) => {
-      e.stopPropagation();
-      const newName = prompt('Novo nome da Seção:', sec.name);
-      if (newName && newName.trim()) {
-        sec.name = newName.trim();
-        renderSectionsList();
-        await sb.from('sections').update({ name: sec.name }).eq('id', sec.id);
-      }
-    });
+        secLi.addEventListener('click', (e) => {
+          if (e.target.closest('.item-actions')) return;
+          activeNotebookId = nb.id;
+          activeSectionId = sec.id;
+          activePageId = pages.find(p => p.section_id === sec.id)?.id || null;
+          renderNotebooksTree();
+          renderPagesList();
+          loadActivePageIntoEditor();
+        });
 
-    li.querySelector('.del-btn').addEventListener('click', async (e) => {
-      e.stopPropagation();
-      if (nbSections.length <= 1) return alert('Mantenha pelo menos uma seção.');
-      if (confirm(`Excluir a seção "${sec.name}"?`)) {
-        await sb.from('sections').delete().eq('id', sec.id);
-        sections = sections.filter(s => s.id !== sec.id);
-        const remaining = sections.filter(s => s.notebook_id === nb.id);
-        activeSectionId = remaining[0]?.id || null;
-        activePageId = pages.find(p => p.section_id === activeSectionId)?.id || null;
-        renderAllNav();
-      }
-    });
+        secLi.querySelector('.edit-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openEditModal('section', sec.id);
+        });
 
-    setupVerticalDragDrop(li, idx, nbSections, async () => {
-      nbSections.forEach((s, i) => s.position = i);
-      sections.sort((a, b) => a.position - b.position);
-      renderSectionsList();
-      await Promise.all(nbSections.map((item, i) =>
-        sb.from('sections').update({ position: i }).eq('id', item.id)
-      ));
-    });
+        setupVerticalDragDrop(secLi, secIdx, nbSections, async () => {
+          nbSections.forEach((s, i) => s.position = i);
+          sections.sort((a, b) => a.position - b.position);
+          renderNotebooksTree();
+          await Promise.all(nbSections.map((item, i) =>
+            sb.from('sections').update({ position: i }).eq('id', item.id)
+          ));
+        });
 
-    list.appendChild(li);
+        secUl.appendChild(secLi);
+      });
+
+      groupLi.appendChild(secUl);
+    }
+
+    tree.appendChild(groupLi);
   });
 }
 
@@ -292,18 +499,28 @@ function renderPagesList() {
   list.innerHTML = '';
   if (!activeSectionId) return;
 
+  const activeNb = notebooks.find(n => n.id === activeNotebookId);
+  const accentColor = activeNb?.color || '#2563eb';
+
   const secPages = pages.filter(p => p.section_id === activeSectionId);
   secPages.forEach((page, idx) => {
     const li = document.createElement('li');
     li.className = 'tree-item ' + (page.is_subpage ? 'subpage-item' : 'page-item') + (page.id === activePageId ? ' active' : '');
     li.draggable = true;
 
+    if (!page.is_subpage) {
+      li.style.borderLeftColor = accentColor;
+    }
+    if (page.id === activePageId) {
+      li.style.borderColor = accentColor;
+    }
+
     li.innerHTML = `
       <span class="item-title">${escapeHtml(page.title || 'Sem título')}</span>
       <div class="item-actions">
         <button class="mini-icon-btn promote-btn" title="Página Principal (←)">←</button>
         <button class="mini-icon-btn demote-btn" title="Subpágina (→)">→</button>
-        <button class="mini-icon-btn del-btn" title="Excluir">✕</button>
+        <button class="mini-icon-btn edit-btn" title="Editar Página">✎</button>
       </div>
     `;
 
@@ -312,17 +529,6 @@ function renderPagesList() {
       activePageId = page.id;
       renderPagesList();
       loadActivePageIntoEditor();
-    });
-
-    li.querySelector('.item-title').addEventListener('dblclick', async (e) => {
-      e.stopPropagation();
-      const newName = prompt('Novo título:', page.title);
-      if (newName !== null) {
-        page.title = newName.trim() || 'Sem título';
-        renderPagesList();
-        if (page.id === activePageId) document.getElementById('page-title-input').value = page.title;
-        await sb.from('pages').update({ title: page.title }).eq('id', page.id);
-      }
     });
 
     li.querySelector('.promote-btn').addEventListener('click', async (e) => {
@@ -339,19 +545,12 @@ function renderPagesList() {
       await sb.from('pages').update({ is_subpage: true }).eq('id', page.id);
     });
 
-    li.querySelector('.del-btn').addEventListener('click', async (e) => {
+    li.querySelector('.edit-btn').addEventListener('click', (e) => {
       e.stopPropagation();
-      if (secPages.length <= 1) return alert('Mantenha pelo menos uma página.');
-      if (confirm(`Excluir "${page.title}"?`)) {
-        await sb.from('pages').delete().eq('id', page.id);
-        pages = pages.filter(p => p.id !== page.id);
-        const rem = pages.filter(p => p.section_id === activeSectionId);
-        activePageId = rem[0]?.id || null;
-        renderPagesList();
-        loadActivePageIntoEditor();
-      }
+      openEditModal('page', page.id);
     });
 
+    // Arrastar vertical + horizontal (Página <-> Subpágina)
     let dragStartX = 0;
     li.addEventListener('dragstart', (e) => {
       dragStartX = e.clientX;
@@ -415,12 +614,12 @@ function loadActivePageIntoEditor() {
   rebindDynamicElements();
 }
 
-/* Botões Criar Novo Caderno / Seção / Página */
+/* Botões Criar Novo Caderno e Página */
 document.getElementById('add-notebook-btn').addEventListener('click', async () => {
   const name = prompt('Nome do novo Caderno:', 'Novo Caderno');
-  if (!name) return;
+  if (!name || !name.trim()) return;
   const { data: nb } = await sb.from('notebooks').insert({
-    user_id: currentUser.id, name: name.trim(), color: '#16a34a', position: notebooks.length
+    user_id: currentUser.id, name: name.trim(), color: '#2563eb', position: notebooks.length
   }).select().single();
   notebooks.push(nb);
 
@@ -434,27 +633,8 @@ document.getElementById('add-notebook-btn').addEventListener('click', async () =
   }).select().single();
   pages.push(pg);
 
+  expandedNotebookIds.add(nb.id);
   activeNotebookId = nb.id;
-  activeSectionId = sec.id;
-  activePageId = pg.id;
-  renderAllNav();
-});
-
-document.getElementById('add-section-btn').addEventListener('click', async () => {
-  if (!activeNotebookId) return;
-  const name = prompt('Nome da nova Seção:', 'Nova Seção');
-  if (!name) return;
-  const count = sections.filter(s => s.notebook_id === activeNotebookId).length;
-  const { data: sec } = await sb.from('sections').insert({
-    user_id: currentUser.id, notebook_id: activeNotebookId, name: name.trim(), position: count
-  }).select().single();
-  sections.push(sec);
-
-  const { data: pg } = await sb.from('pages').insert({
-    user_id: currentUser.id, section_id: sec.id, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, position: 0
-  }).select().single();
-  pages.push(pg);
-
   activeSectionId = sec.id;
   activePageId = pg.id;
   renderAllNav();
