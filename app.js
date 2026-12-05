@@ -1903,6 +1903,51 @@ function convertListItemToParagraph(li) {
   sel.addRange(range);
 }
 
+function deleteSelectedListBullets() {
+  const targets = selectedBullets.length > 0
+    ? [...selectedBullets]
+    : (activeBulletEl ? [activeBulletEl] : []);
+
+  const validTargets = targets.filter(b => b && b.isConnected && editorCanvas.contains(b));
+  if (validTargets.length === 0) return false;
+
+  pushUndoState();
+
+  const firstLi = validTargets[0].closest('li');
+
+  validTargets.forEach(bullet => {
+    const parentLi = bullet.closest('li');
+    const parentUl = parentLi?.closest('ul.custom-list');
+    bullet.remove();
+
+    if (parentUl && parentUl.querySelectorAll('.list-bullet-marker').length === 0) {
+      const remainingLis = Array.from(parentUl.querySelectorAll('li'));
+      remainingLis.forEach(liItem => {
+        const contentBox = liItem.querySelector('.list-item-content');
+        const html = (contentBox ? contentBox.innerHTML : liItem.innerHTML)
+          .replace(/\u200B/g, '')
+          .trim();
+        const p = document.createElement('p');
+        p.innerHTML = html || '<br>';
+        if (liItem.style.marginLeft) p.style.marginLeft = liItem.style.marginLeft;
+        parentUl.parentNode.insertBefore(p, parentUl);
+      });
+      parentUl.remove();
+    }
+  });
+
+  if (bulletPopover) bulletPopover.style.display = 'none';
+  clearBulletSelections();
+  rebindDynamicElements();
+  recordPostActionState();
+  scheduleAutoSave();
+
+  if (firstLi && firstLi.isConnected) {
+    focusStartOfListItem(firstLi);
+  }
+  return true;
+}
+
 function convertSelectionToCustomList(sym, color = activeListColor) {
   pushUndoState();
   const sel = window.getSelection();
@@ -2934,6 +2979,15 @@ editorCanvas.addEventListener('keydown', (e) => {
     if (matchedAction) {
       e.preventDefault();
       executeShortcutAction(matchedAction);
+      return;
+    }
+  }
+
+  if ((e.key === 'Backspace' || e.key === 'Delete') && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+    if (selectedBullets.length > 0 || activeBulletEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      deleteSelectedListBullets();
       return;
     }
   }
@@ -4058,11 +4112,18 @@ document.getElementById('img-delete-btn')?.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Backspace' && e.key !== 'Delete') return;
 
-  const selectedImgWrapper = editorCanvas.querySelector('.resizable-img-wrapper.selected');
-  if (!selectedImgWrapper) return;
-
   const activeTag = document.activeElement?.tagName;
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+  if (selectedBullets.length > 0 || activeBulletEl) {
+    e.preventDefault();
+    e.stopPropagation();
+    deleteSelectedListBullets();
+    return;
+  }
+
+  const selectedImgWrapper = editorCanvas.querySelector('.resizable-img-wrapper.selected');
+  if (!selectedImgWrapper) return;
 
   e.preventDefault();
   e.stopPropagation();
