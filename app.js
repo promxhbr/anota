@@ -3646,3 +3646,117 @@ document.getElementById('undo-btn')?.addEventListener('click', performUndo);
 
 // Inicializa
 initAuth();
+// ==========================================================================
+// CONTROLE DOS MARCADORES / DESTAQUES (4 CANTOS + MENU FLUTUANTE)
+// ==========================================================================
+(function initCalloutControls() {
+  const editor = document.getElementById('editor-canvas');
+  const menu = document.getElementById('floating-callout-menu');
+  if (!editor || !menu) return;
+
+  let activeCallout = null;
+
+  function ensureCalloutHandles(box) {
+    if (box.querySelector('.callout-handle')) return;
+    ['nw', 'ne', 'sw', 'se'].forEach((dir) => {
+      const handle = document.createElement('div');
+      handle.className = `callout-handle ${dir}`;
+      handle.contentEditable = 'false';
+      handle.addEventListener('mousedown', (e) => startCalloutResize(e, box, dir));
+      box.appendChild(handle);
+    });
+  }
+
+  function positionCalloutMenu(box) {
+    const rect = box.getBoundingClientRect();
+    menu.style.display = 'flex';
+    const menuRect = menu.getBoundingClientRect();
+    const top = Math.max(54, rect.top - menuRect.height - 8);
+    const left = Math.min(
+      window.innerWidth - menuRect.width - 12,
+      Math.max(12, rect.left + (rect.width - menuRect.width) / 2)
+    );
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+  }
+
+  function selectCallout(box) {
+    if (activeCallout && activeCallout !== box) {
+      activeCallout.classList.remove('selected');
+    }
+    activeCallout = box;
+    activeCallout.classList.add('selected');
+    ensureCalloutHandles(box);
+    positionCalloutMenu(box);
+  }
+
+  function clearCalloutSelection() {
+    if (activeCallout) {
+      activeCallout.classList.remove('selected');
+      activeCallout = null;
+    }
+    menu.style.display = 'none';
+  }
+
+  function startCalloutResize(e, box, dir) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startWidth = box.getBoundingClientRect().width;
+    const maxWidth = editor.clientWidth;
+
+    function onMouseMove(moveEvent) {
+      const dx = moveEvent.clientX - startX;
+      const factor = dir.includes('w') ? -1 : 1;
+      const newWidth = Math.min(maxWidth, Math.max(140, startWidth + dx * factor));
+      box.style.width = `${Math.round(newWidth)}px`;
+      positionCalloutMenu(box);
+    }
+
+    function onMouseUp() {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  }
+
+  // Selecionar ao clicar no destaque
+  editor.addEventListener('click', (e) => {
+    const box = e.target.closest('.callout-box');
+    if (box) {
+      selectCallout(box);
+    } else {
+      clearCalloutSelection();
+    }
+  });
+
+  // Fechar menu ao clicar fora do editor e do menu
+  document.addEventListener('mousedown', (e) => {
+    if (!e.target.closest('.callout-box') && !e.target.closest('#floating-callout-menu')) {
+      clearCalloutSelection();
+    }
+  });
+
+  // Botões de Alinhamento e Exclusão
+  const setAlign = (alignClass) => {
+    if (!activeCallout) return;
+    activeCallout.classList.remove('align-left', 'align-center', 'align-right');
+    activeCallout.classList.add(alignClass);
+    positionCalloutMenu(activeCallout);
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  document.getElementById('callout-align-left')?.addEventListener('click', () => setAlign('align-left'));
+  document.getElementById('callout-align-center')?.addEventListener('click', () => setAlign('align-center'));
+  document.getElementById('callout-align-right')?.addEventListener('click', () => setAlign('align-right'));
+
+  document.getElementById('callout-delete-btn')?.addEventListener('click', () => {
+    if (!activeCallout) return;
+    activeCallout.remove();
+    clearCalloutSelection();
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+})();
