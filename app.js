@@ -1597,11 +1597,39 @@ function getNextListMarker(currentSym) {
   return trimmed;
 }
 
+function isRangeTouchOnlyAtEnd(range, el) {
+  if (!range || !el) return false;
+  try {
+    const elRange = document.createRange();
+    elRange.selectNodeContents(el);
+    return range.compareBoundaryPoints(Range.START_TO_END, elRange) === 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+function isRangeTouchOnlyAtStart(range, el) {
+  if (!range || !el) return false;
+  try {
+    const elRange = document.createRange();
+    elRange.selectNodeContents(el);
+    return range.compareBoundaryPoints(Range.END_TO_START, elRange) === 0;
+  } catch (_) {
+    return false;
+  }
+}
+
 function collectSelectedParagraphBlocks(sel) {
   const blocks = [];
   if (!sel || sel.rangeCount === 0) return blocks;
 
   const range = sel.getRangeAt(0);
+  if (range.collapsed) {
+    const single = getClosestBlock(range.startContainer);
+    if (single && single !== editorCanvas) blocks.push(single);
+    return blocks;
+  }
+
   const candidates = editorCanvas.querySelectorAll('p, div, h1, h2, h3, blockquote, li');
 
   candidates.forEach(el => {
@@ -1615,6 +1643,7 @@ function collectSelectedParagraphBlocks(sel) {
     if (el.querySelector('p, div:not(.list-item-content), li, table')) return;
 
     if (sel.containsNode(el, true)) {
+      if (isRangeTouchOnlyAtEnd(range, el) || isRangeTouchOnlyAtStart(range, el)) return;
       blocks.push(el);
     }
   });
@@ -2185,18 +2214,29 @@ document.getElementById('anchor-return-close')?.addEventListener('click', () => 
 });
 
 /* ==========================================================================
-   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, FONTE E TAMANHO
+   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, FONTE E TAMANHO (ISOLADO POR PARÁGRAFO)
    ========================================================================== */
 function saveCurrentSelection() {
   const sel = window.getSelection();
   if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
     savedSelectionRange = sel.getRangeAt(0).cloneRange();
+  } else {
+    savedSelectionRange = null;
   }
 }
 
 function restoreSavedSelection() {
-  if (!savedSelectionRange) return;
   const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && !sel.isCollapsed && editorCanvas.contains(sel.anchorNode)) {
+    savedSelectionRange = sel.getRangeAt(0).cloneRange();
+    return;
+  }
+  if (!savedSelectionRange) return;
+  if (!editorCanvas.contains(savedSelectionRange.startContainer) ||
+      !editorCanvas.contains(savedSelectionRange.endContainer)) {
+    savedSelectionRange = null;
+    return;
+  }
   sel.removeAllRanges();
   sel.addRange(savedSelectionRange);
 }
@@ -2241,7 +2281,7 @@ function applyFormatting(callback) {
     });
   } else {
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed && editorCanvas.contains(sel.anchorNode)) {
       const range = sel.getRangeAt(0);
       const span = document.createElement('span');
       try {
@@ -2282,16 +2322,6 @@ function applyFontFamilyChange(newFontFamily) {
         child.style.fontFamily = newFontFamily;
       }
     });
-
-    let parentEl = el.parentElement;
-    while (parentEl && parentEl !== editorCanvas) {
-      if (['SPAN', 'FONT'].includes(parentEl.tagName) &&
-          parentEl.textContent.trim() === el.textContent.trim()) {
-        parentEl.style.fontFamily = newFontFamily;
-        parentEl.removeAttribute('face');
-      }
-      parentEl = parentEl.parentElement;
-    }
   });
 }
 
@@ -2332,15 +2362,6 @@ function applyFontSizeChange(newSizePx) {
         child.style.lineHeight = '1.35';
       }
     });
-
-    let parentSpan = el.parentElement;
-    while (parentSpan && parentSpan !== editorCanvas && parentSpan.tagName === 'SPAN') {
-      if (parentSpan.textContent.trim() === el.textContent.trim()) {
-        parentSpan.style.fontSize = size + 'px';
-        parentSpan.style.lineHeight = '1.35';
-      }
-      parentSpan = parentSpan.parentElement;
-    }
 
     const parentBlock = getClosestBlock(el);
     normalizeBlockVerticalSpacing(parentBlock, size);
@@ -3158,6 +3179,8 @@ function sanitizePastedHtml(rawHtml) {
 
   doc.body.querySelectorAll('*').forEach(el => {
     el.removeAttribute('face');
+    el.removeAttribute('id');
+    el.removeAttribute('name');
     if (el.className && typeof el.className === 'string' && el.className.includes('Mso')) {
       el.removeAttribute('class');
     }
