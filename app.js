@@ -3218,14 +3218,39 @@ editorCanvas.addEventListener('paste', async (e) => {
   }
 });
 
+function ensureImageHandles(wrapper) {
+  if (!wrapper) return;
+  wrapper.contentEditable = 'false';
+  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
+    if (!wrapper.querySelector(`.img-handle.${pos}`)) {
+      const handle = document.createElement('div');
+      handle.className = `img-handle ${pos}`;
+      wrapper.appendChild(handle);
+    }
+  });
+}
+
 function wrapExistingImgElement(img) {
-  if (!img || img.closest('.resizable-img-wrapper')) return;
+  if (!img) return;
+  const existingWrapper = img.closest('.resizable-img-wrapper');
+  if (existingWrapper) {
+    ensureImageHandles(existingWrapper);
+    return;
+  }
 
   const wrapper = document.createElement('div');
   wrapper.className = 'resizable-img-wrapper';
   wrapper.contentEditable = 'false';
 
-  const currentWidth = img.style.width || (img.getAttribute('width') ? img.getAttribute('width') + 'px' : '') || (img.offsetWidth > 0 ? img.offsetWidth + 'px' : '360px');
+  const currentWidth =
+    img.style.width && img.style.width !== '100%'
+      ? img.style.width
+      : img.getAttribute('width')
+      ? img.getAttribute('width') + 'px'
+      : img.offsetWidth > 0
+      ? img.offsetWidth + 'px'
+      : '360px';
+
   wrapper.style.width = currentWidth;
   img.removeAttribute('width');
   img.removeAttribute('height');
@@ -3234,14 +3259,7 @@ function wrapExistingImgElement(img) {
 
   img.parentNode.insertBefore(wrapper, img);
   wrapper.appendChild(img);
-
-  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
-    const handle = document.createElement('div');
-    handle.className = `img-handle ${pos}`;
-    wrapper.appendChild(handle);
-  });
-
-  setupImageResizer(wrapper);
+  ensureImageHandles(wrapper);
 }
 
 function createResizableImage(src) {
@@ -3252,16 +3270,12 @@ function createResizableImage(src) {
 
   const img = document.createElement('img');
   img.src = src;
+  img.style.width = '100%';
+  img.style.height = 'auto';
   wrapper.appendChild(img);
 
-  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
-    const handle = document.createElement('div');
-    handle.className = `img-handle ${pos}`;
-    wrapper.appendChild(handle);
-  });
-
+  ensureImageHandles(wrapper);
   insertNodeAtCursor(wrapper);
-  setupImageResizer(wrapper);
 }
 
 function clearImageSelections() {
@@ -3269,57 +3283,61 @@ function clearImageSelections() {
 }
 
 function setupImageResizer(wrapper) {
-  if (wrapper.dataset.resizerBound === '1') return;
-  wrapper.dataset.resizerBound = '1';
-
-  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
-    if (!wrapper.querySelector(`.img-handle.${pos}`)) {
-      const handle = document.createElement('div');
-      handle.className = `img-handle ${pos}`;
-      wrapper.appendChild(handle);
-    }
-  });
-
-  wrapper.addEventListener('mousedown', (e) => {
-    e.stopPropagation();
-    clearImageSelections();
-    wrapper.classList.add('selected');
-  });
-
-  wrapper.addEventListener('click', (e) => {
-    e.stopPropagation();
-    clearImageSelections();
-    wrapper.classList.add('selected');
-  });
-
-  wrapper.querySelectorAll('.img-handle').forEach(handle => {
-    handle.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      pushUndoState();
-      wrapper.classList.add('selected');
-      const startX = e.clientX;
-      const startWidth = wrapper.offsetWidth;
-      const isLeft = handle.classList.contains('nw') || handle.classList.contains('sw');
-
-      function onMouseMove(moveEvent) {
-        const delta = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
-        wrapper.style.width = Math.max(60, startWidth + delta) + 'px';
-      }
-      function onMouseUp() {
-        document.removeEventListener('mousemove', onMouseMove);
-        document.removeEventListener('mouseup', onMouseUp);
-        recordPostActionState();
-        scheduleAutoSave();
-      }
-      document.addEventListener('mousemove', onMouseMove);
-      document.addEventListener('mouseup', onMouseUp);
-    });
-  });
+  ensureImageHandles(wrapper);
 }
 
+editorCanvas.addEventListener('mousedown', (e) => {
+  const handle = e.target.closest('.img-handle');
+  if (handle) {
+    const wrapper = handle.closest('.resizable-img-wrapper');
+    if (!wrapper) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndoState();
+    clearImageSelections();
+    wrapper.classList.add('selected');
+
+    const startX = e.clientX;
+    const startWidth = wrapper.offsetWidth;
+    const isLeft = handle.classList.contains('nw') || handle.classList.contains('sw');
+
+    function onMouseMove(moveEvent) {
+      const delta = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
+      wrapper.style.width = Math.max(60, startWidth + delta) + 'px';
+    }
+    function onMouseUp() {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      recordPostActionState();
+      scheduleAutoSave();
+    }
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+    return;
+  }
+
+  const clickedWrapper = e.target.closest('.resizable-img-wrapper');
+  const clickedImg = e.target.tagName === 'IMG' ? e.target : null;
+
+  if (clickedWrapper || clickedImg) {
+    e.preventDefault();
+    e.stopPropagation();
+    let targetWrapper = clickedWrapper;
+    if (!targetWrapper && clickedImg) {
+      wrapExistingImgElement(clickedImg);
+      targetWrapper = clickedImg.closest('.resizable-img-wrapper');
+    }
+    if (targetWrapper) {
+      ensureImageHandles(targetWrapper);
+      clearImageSelections();
+      targetWrapper.classList.add('selected');
+      window.getSelection()?.removeAllRanges();
+    }
+  }
+}, true);
+
 document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('.resizable-img-wrapper')) {
+  if (!e.target.closest('.resizable-img-wrapper') && e.target.tagName !== 'IMG') {
     clearImageSelections();
   }
 });
@@ -3339,7 +3357,7 @@ document.addEventListener('keydown', (e) => {
   selectedImgWrapper.remove();
   recordPostActionState();
   scheduleAutoSave();
-});
+}, true);
 
 /* ==========================================================================
    MINI MENUS FLUTUANTES ARRASTÁVEIS, REBIND DE MARCADORES E AUTO-SAVE
