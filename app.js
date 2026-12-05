@@ -231,6 +231,7 @@ async function saveCurrentPageToSupabase() {
   clone.querySelectorAll('.bullet-selected').forEach(el => el.classList.remove('bullet-selected'));
   clone.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
   clone.querySelectorAll('.anchor-flash').forEach(el => el.classList.remove('anchor-flash'));
+  clone.querySelectorAll('.col-resizer, .row-resizer, .table-corner-resizer').forEach(el => el.remove());
   page.content = clone.innerHTML;
 
   const { error } = await sb.from('pages')
@@ -1420,7 +1421,11 @@ function collectSelectedParagraphBlocks(sel) {
 
   candidates.forEach(el => {
     if (el === editorCanvas) return;
-    if (el.classList.contains('callout-box') || el.classList.contains('col-resizer') || el.classList.contains('resizable-img-wrapper')) return;
+    if (el.classList.contains('callout-box') ||
+        el.classList.contains('col-resizer') ||
+        el.classList.contains('row-resizer') ||
+        el.classList.contains('table-corner-resizer') ||
+        el.classList.contains('resizable-img-wrapper')) return;
     // Ignora containers que possuem filhos de bloco dentro deles
     if (el.querySelector('p, div, li, table')) return;
 
@@ -2001,7 +2006,11 @@ function applyFormatting(callback) {
     selectedCells.forEach(cell => {
       callback(cell);
       cell.querySelectorAll('*').forEach(child => {
-        if (!child.classList.contains('col-resizer')) callback(child);
+        if (!child.classList.contains('col-resizer') &&
+            !child.classList.contains('row-resizer') &&
+            !child.classList.contains('table-corner-resizer')) {
+          callback(child);
+        }
       });
     });
     scheduleAutoSave();
@@ -2041,7 +2050,6 @@ function applyFormatting(callback) {
 function normalizeBlockVerticalSpacing(block, newSizePx) {
   if (!block || block === editorCanvas) return;
 
-  // Se o bloco inteiro tiver sido selecionado ou só contiver texto com a nova fonte, ajusta o próprio bloco
   const innerSpansWithFont = Array.from(block.querySelectorAll('[style*="font-size"]'));
   if (innerSpansWithFont.length > 0) {
     const maxFontInBlock = Math.max(
@@ -2067,15 +2075,16 @@ function applyFontSizeChange(newSizePx) {
     el.style.fontSize = size + 'px';
     el.style.lineHeight = '1.35';
 
-    // Atualiza todos os filhos internos para não sobrar font-size antigo
     el.querySelectorAll('*').forEach(child => {
-      if (!child.classList.contains('col-resizer') && !child.classList.contains('list-bullet-marker')) {
+      if (!child.classList.contains('col-resizer') &&
+          !child.classList.contains('row-resizer') &&
+          !child.classList.contains('table-corner-resizer') &&
+          !child.classList.contains('list-bullet-marker')) {
         child.style.fontSize = size + 'px';
         child.style.lineHeight = '1.35';
       }
     });
 
-    // Se havia um span pai envolvendo o texto com tamanho antigo maior, ajusta ele também
     let parentSpan = el.parentElement;
     while (parentSpan && parentSpan !== editorCanvas && parentSpan.tagName === 'SPAN') {
       if (parentSpan.textContent.trim() === el.textContent.trim()) {
@@ -2085,7 +2094,6 @@ function applyFontSizeChange(newSizePx) {
       parentSpan = parentSpan.parentElement;
     }
 
-    // Recalcula a altura da linha do parágrafo para remover espaços vazios acima e abaixo
     const parentBlock = getClosestBlock(el);
     normalizeBlockVerticalSpacing(parentBlock, size);
   });
@@ -2400,7 +2408,6 @@ document.getElementById('shortcuts-modal-save-btn')?.addEventListener('click', a
 
   if (currentUser) {
     setSyncStatus('saving', 'Salvando atalhos...');
-    // Busca no banco se já existe registro de atalhos para o usuário para garantir atualização permanente
     const { data: existingRows } = await sb
       .from('user_presets')
       .select('id')
@@ -2447,7 +2454,6 @@ function executeShortcutAction(action) {
 }
 
 editorCanvas.addEventListener('keydown', (e) => {
-  // Verifica atalhos personalizados do usuário
   const pressedCombo = normalizeKeyEventToShortcut(e);
   if (pressedCombo) {
     const matchedAction = Object.keys(userShortcuts).find(
@@ -2460,7 +2466,6 @@ editorCanvas.addEventListener('keydown', (e) => {
     }
   }
 
-  // Enter dentro de lista: continuação automática ou saída da lista
   if (e.key === 'Enter' && !e.shiftKey) {
     const sel = window.getSelection();
     if (sel && sel.anchorNode) {
@@ -2472,7 +2477,6 @@ editorCanvas.addEventListener('keydown', (e) => {
     }
   }
 
-  // Espaço após número + ., letra + . ou algarismo romano + . cria lista automaticamente
   if (e.key === ' ') {
     if (tryAutoConvertPrefixToList(e)) return;
   }
@@ -2487,7 +2491,7 @@ editorCanvas.addEventListener('keydown', (e) => {
 });
 
 /* ==========================================================================
-   TABELAS: MINI-GRADE INTERATIVA 10x10, ALINHAMENTO, REDIMENSIONAMENTO E CÉLULAS
+   TABELAS: MINI-GRADE INTERATIVA 10x10, ALINHAMENTO, REDIMENSIONAMENTO (BORDAS E CANTOS)
    ========================================================================== */
 const tableGridPopover = document.getElementById('table-grid-popover');
 const tableSizeGrid = document.getElementById('table-size-grid');
@@ -2575,35 +2579,132 @@ function insertTableWithDimensions(rows, cols) {
 }
 
 function setupTableInteractions(table) {
+  // Remove alças antigas sem evento para recriar com os listeners ativos
+  table.querySelectorAll('.col-resizer, .row-resizer, .table-corner-resizer').forEach(el => el.remove());
+
+  table.style.position = 'relative';
+
+  // 1. Alças de largura de coluna e altura de linha em cada célula
   table.querySelectorAll('td, th').forEach(cell => {
-    if (!cell.querySelector('.col-resizer')) {
-      const resizer = document.createElement('div');
-      resizer.className = 'col-resizer';
-      resizer.contentEditable = 'false';
-      cell.appendChild(resizer);
+    cell.style.position = 'relative';
 
-      resizer.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const startX = e.pageX;
-        const startWidth = cell.offsetWidth;
-        const colIndex = cell.cellIndex;
+    // Borda direita -> redimensiona largura da coluna
+    const colResizer = document.createElement('div');
+    colResizer.className = 'col-resizer';
+    colResizer.contentEditable = 'false';
+    cell.appendChild(colResizer);
 
-        function onMouseMove(moveEvent) {
-          const newWidth = Math.max(45, startWidth + (moveEvent.pageX - startX));
-          Array.from(table.rows).forEach(row => {
-            if (row.cells[colIndex]) row.cells[colIndex].style.width = newWidth + 'px';
+    colResizer.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startWidth = cell.offsetWidth;
+      const colIndex = cell.cellIndex;
+
+      function onMouseMove(moveEvent) {
+        const newWidth = Math.max(40, startWidth + (moveEvent.clientX - startX));
+        Array.from(table.rows).forEach(row => {
+          if (row.cells[colIndex]) {
+            row.cells[colIndex].style.width = newWidth + 'px';
+            row.cells[colIndex].style.minWidth = newWidth + 'px';
+          }
+        });
+      }
+      function onMouseUp() {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        scheduleAutoSave();
+      }
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+
+    // Borda inferior -> redimensiona altura da linha
+    const rowResizer = document.createElement('div');
+    rowResizer.className = 'row-resizer';
+    rowResizer.contentEditable = 'false';
+    cell.appendChild(rowResizer);
+
+    rowResizer.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startY = e.clientY;
+      const row = cell.parentElement;
+      const startHeight = row.offsetHeight;
+
+      function onMouseMove(moveEvent) {
+        const newHeight = Math.max(28, startHeight + (moveEvent.clientY - startY));
+        row.style.height = newHeight + 'px';
+        Array.from(row.cells).forEach(c => c.style.height = newHeight + 'px');
+      }
+      function onMouseUp() {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        scheduleAutoSave();
+      }
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  });
+
+  // 2. Alças nos 4 cantos da tabela (nw, ne, sw, se) para arrastar e redimensionar a tabela inteira
+  ['nw', 'ne', 'sw', 'se'].forEach(corner => {
+    const cornerHandle = document.createElement('div');
+    cornerHandle.className = `table-corner-resizer ${corner}`;
+    cornerHandle.contentEditable = 'false';
+    cornerHandle.title = 'Arraste para redimensionar a tabela';
+    table.appendChild(cornerHandle);
+
+    cornerHandle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndoState();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startTableWidth = table.offsetWidth;
+      const startTableHeight = table.offsetHeight;
+
+      const isLeft = corner === 'nw' || corner === 'sw';
+      const isTop = corner === 'nw' || corner === 'ne';
+
+      const firstRowCells = Array.from(table.rows[0]?.cells || []);
+      const initialColWidths = firstRowCells.map(c => c.offsetWidth);
+      const initialRowHeights = Array.from(table.rows).map(r => r.offsetHeight);
+
+      function onMouseMove(moveEvent) {
+        const deltaX = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
+        const deltaY = isTop ? (startY - moveEvent.clientY) : (moveEvent.clientY - startY);
+
+        const newTotalWidth = Math.max(120, startTableWidth + deltaX);
+        const newTotalHeight = Math.max(40, startTableHeight + deltaY);
+
+        const scaleX = newTotalWidth / startTableWidth;
+        const scaleY = newTotalHeight / startTableHeight;
+
+        table.style.width = newTotalWidth + 'px';
+
+        Array.from(table.rows).forEach((row, rIdx) => {
+          const newRowH = Math.max(26, Math.round(initialRowHeights[rIdx] * scaleY));
+          row.style.height = newRowH + 'px';
+          Array.from(row.cells).forEach((c, cIdx) => {
+            const newColW = Math.max(36, Math.round((initialColWidths[cIdx] || 100) * scaleX));
+            c.style.width = newColW + 'px';
+            c.style.minWidth = newColW + 'px';
+            c.style.height = newRowH + 'px';
           });
-        }
-        function onMouseUp() {
-          document.removeEventListener('mousemove', onMouseMove);
-          document.removeEventListener('mouseup', onMouseUp);
-          scheduleAutoSave();
-        }
-        document.addEventListener('mousemove', onMouseMove);
-        document.addEventListener('mouseup', onMouseUp);
-      });
-    }
+        });
+      }
+
+      function onMouseUp() {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        scheduleAutoSave();
+      }
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
   });
 }
 
