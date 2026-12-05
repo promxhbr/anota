@@ -1533,7 +1533,7 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
 }
 
 /* ==========================================================================
-   LISTAS: ALINHAMENTO PERFEITO (FLEX), ENTER, TAB POR HIERARQUIA E CORES
+   LISTAS: ALINHAMENTO PERFEITO (FLEX), ENTER, BACKSPACE, TAB E CORES
    ========================================================================== */
 const listPopover = document.getElementById('list-popover');
 
@@ -1733,6 +1733,7 @@ function createListItemElement(symbolText, textContent, color = activeListColor,
 
   const contentSpan = document.createElement('span');
   contentSpan.className = 'list-item-content';
+  contentSpan.style.display = 'inline';
   if (textContent) {
     contentSpan.textContent = textContent;
   } else {
@@ -1758,8 +1759,10 @@ function createListItemElementFromHtml(symbolText, innerHtml, color = activeList
 
   const contentSpan = document.createElement('span');
   contentSpan.className = 'list-item-content';
-  if (innerHtml && innerHtml !== '<br>') {
-    contentSpan.innerHTML = innerHtml;
+  contentSpan.style.display = 'inline';
+  const cleanedHtml = (innerHtml || '').replace(/^<br\s*\/?>/i, '').trim();
+  if (cleanedHtml) {
+    contentSpan.innerHTML = cleanedHtml;
   } else {
     contentSpan.innerHTML = '<br>';
   }
@@ -1808,6 +1811,60 @@ function focusEndOfListItem(li) {
   const range = document.createRange();
   range.selectNodeContents(target);
   range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function isCursorAtStartOfListItem(li) {
+  const contentBox = li.querySelector('.list-item-content') || li;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+
+  const range = sel.getRangeAt(0);
+  if (!contentBox.contains(range.startContainer)) return false;
+
+  const beforeRange = document.createRange();
+  beforeRange.setStart(contentBox, 0);
+  beforeRange.setEnd(range.startContainer, range.startOffset);
+  return beforeRange.toString().length === 0;
+}
+
+function convertListItemToParagraph(li) {
+  if (!li) return;
+  const ul = li.closest('ul.custom-list');
+  const contentBox = li.querySelector('.list-item-content');
+  const itemHtml = (contentBox ? contentBox.innerHTML : getListItemHtmlWithoutBullet(li)).replace(/^<br\s*\/?>/i, '').trim();
+
+  const p = document.createElement('p');
+  p.innerHTML = itemHtml || '<br>';
+
+  if (ul && li.parentElement === ul) {
+    const allLis = Array.from(ul.children).filter(el => el.tagName === 'LI');
+    const idx = allLis.indexOf(li);
+    const afterLis = allLis.slice(idx + 1);
+
+    li.replaceWith(p);
+
+    if (afterLis.length > 0) {
+      const nextUl = document.createElement('ul');
+      nextUl.className = 'custom-list';
+      afterLis.forEach(sub => nextUl.appendChild(sub));
+      p.after(nextUl);
+    }
+
+    if (ul.querySelectorAll('li').length === 0) {
+      ul.remove();
+    }
+  } else {
+    li.replaceWith(p);
+  }
+
+  rebindDynamicElements();
+
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.setStart(p, 0);
+  range.collapse(true);
   sel.removeAllRanges();
   sel.addRange(range);
 }
@@ -1925,21 +1982,7 @@ function handleEnterInsideList(e, li) {
   const itemText = getListItemTextWithoutBullet(li);
 
   if (itemText === '') {
-    const p = document.createElement('p');
-    p.innerHTML = '<br>';
-    if (ul) {
-      ul.after(p);
-      li.remove();
-      if (ul.children.length === 0) ul.remove();
-    } else {
-      li.replaceWith(p);
-    }
-    const sel = window.getSelection();
-    const range = document.createRange();
-    range.setStart(p, 0);
-    range.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(range);
+    convertListItemToParagraph(li);
     recordPostActionState();
     scheduleAutoSave();
     return;
@@ -1956,7 +1999,7 @@ function handleEnterInsideList(e, li) {
       const extracted = afterRange.extractContents();
       const tempDiv = document.createElement('div');
       tempDiv.appendChild(extracted);
-      trailingHtml = tempDiv.innerHTML.trim();
+      trailingHtml = tempDiv.innerHTML.replace(/^<br\s*\/?>/i, '').trim();
       if (!contentBox.textContent.trim() && !contentBox.querySelector('img')) {
         contentBox.innerHTML = '<br>';
       }
@@ -2855,6 +2898,23 @@ editorCanvas.addEventListener('keydown', (e) => {
     }
   }
 
+  if (e.key === 'Backspace' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && sel.isCollapsed && sel.anchorNode) {
+      const li = (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)?.closest('li');
+      if (li && editorCanvas.contains(li) && li.closest('ul.custom-list')) {
+        if (getListItemTextWithoutBullet(li) === '' || isCursorAtStartOfListItem(li)) {
+          e.preventDefault();
+          pushUndoState();
+          convertListItemToParagraph(li);
+          recordPostActionState();
+          scheduleAutoSave();
+          return;
+        }
+      }
+    }
+  }
+
   if (e.key === 'Enter' && !e.shiftKey) {
     const sel = window.getSelection();
     if (sel && sel.anchorNode) {
@@ -3459,6 +3519,7 @@ function normalizeExternalListsInDoc(doc) {
 
       const contentSpan = doc.createElement('span');
       contentSpan.className = 'list-item-content';
+      contentSpan.style.display = 'inline';
       contentSpan.innerHTML = innerHtml;
 
       li.appendChild(bullet);
@@ -4107,6 +4168,7 @@ function migrateLegacyListItems() {
     if (!li.querySelector('.list-item-content')) {
       const contentSpan = document.createElement('span');
       contentSpan.className = 'list-item-content';
+      contentSpan.style.display = 'inline';
       const toMove = [];
       li.childNodes.forEach(n => {
         if (n !== bullet) toMove.push(n);
@@ -4116,6 +4178,8 @@ function migrateLegacyListItems() {
         contentSpan.innerHTML = '<br>';
       }
       li.appendChild(contentSpan);
+    } else {
+      li.querySelector('.list-item-content').style.display = 'inline';
     }
   });
 }
