@@ -13,7 +13,6 @@
   --default-font: 'Aptos', 'Inter', 'Roboto', system-ui, -apple-system, sans-serif;
 }
 
-/* Elevações Material Design */
 .md-elevation-1 {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
 }
@@ -167,13 +166,13 @@ body {
 .tb-btn.active {
   background: var(--md-primary-container);
   color: var(--md-on-primary-container);
+  border-color: var(--md-primary);
 }
 
 .btn-danger {
   color: var(--md-danger);
 }
 
-/* Botões distintos de Cor do Texto e Marca-Texto */
 .icon-only-color-btn {
   padding: 3px 8px;
 }
@@ -207,17 +206,9 @@ input.tb-size-input {
   text-align: center;
 }
 
-.inline-color-btn {
+.mini-color-input {
   width: 24px;
   height: 24px;
-  border: none;
-  background: none;
-  cursor: pointer;
-}
-
-.mini-color-input {
-  width: 22px;
-  height: 22px;
   border: none;
   padding: 0;
   background: none;
@@ -241,8 +232,8 @@ input.tb-size-input {
   color: #b71c1c;
 }
 
-/* ================= POPOVER DE PALETA DE 6 CORES ================= */
-#color-palette-popover {
+/* ================= POPOVERS (PALETA, LISTA, ESTILOS, DESTAQUES) ================= */
+.custom-popover {
   position: fixed;
   background: var(--md-surface);
   border: 1px solid var(--md-outline-light);
@@ -251,8 +242,8 @@ input.tb-size-input {
   display: none;
   flex-direction: column;
   gap: 8px;
-  z-index: 450;
-  min-width: 215px;
+  z-index: 9999;
+  min-width: 220px;
 }
 
 .palette-header {
@@ -268,6 +259,12 @@ input.tb-size-input {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 6px;
+}
+
+.list-symbols-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
 }
 
 .palette-color-btn {
@@ -323,7 +320,70 @@ input.tb-size-input {
   height: 1px;
 }
 
-/* ================= LAYOUT PRINCIPAL ================= */
+.popover-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.popover-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--md-surface-variant);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.popover-item-row:hover {
+  background: #e2e8f0;
+}
+
+.popover-item-preview {
+  flex: 1;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.callout-color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  flex-shrink: 0;
+}
+
+.btn-delete-x {
+  background: none;
+  border: none;
+  color: var(--md-danger);
+  font-weight: 700;
+  font-size: 13px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-delete-x:hover {
+  background: #ffebee;
+}
+
+.empty-popover-msg {
+  font-size: 12px;
+  color: var(--md-text-secondary);
+  text-align: center;
+  padding: 8px 4px;
+}
+
+/* ================= LAYOUT PRINCIPAL E BARRA LATERAL ================= */
 #workspace {
   display: flex;
   flex: 1;
@@ -370,6 +430,36 @@ input.tb-size-input {
 .nav-col-pages {
   width: 50%;
   background: #f8fafc;
+}
+
+.sidebar-footer {
+  padding: 8px 12px;
+  border-top: 1px solid var(--md-outline-light);
+  background: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.btn-sidebar-logout {
+  width: 100%;
+  background: var(--md-surface);
+  color: var(--md-danger);
+  border: 1px solid var(--md-outline);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s;
+}
+.btn-sidebar-logout:hover {
+  background: #ffebee;
+  border-color: var(--md-danger);
 }
 
 .nav-header {
@@ -439,7 +529,6 @@ input.tb-size-input {
   border-top: 2px solid var(--md-primary);
 }
 
-/* Caderno e Seções aninhadas abaixo dele (Sem bolinha) */
 .notebook-group {
   margin-bottom: 6px;
 }
@@ -484,7 +573,6 @@ input.tb-size-input {
   font-style: italic;
 }
 
-/* Destaque Página vs Subpágina */
 .page-item {
   font-weight: 700;
   color: var(--md-text-primary);
@@ -541,7 +629,7 @@ input.tb-size-input {
   display: none;
   align-items: center;
   justify-content: center;
-  z-index: 500;
+  z-index: 10000;
   padding: 16px;
 }
 .modal-backdrop.open {
@@ -549,7 +637,7 @@ input.tb-size-input {
 }
 
 #confirm-delete-modal {
-  z-index: 600;
+  z-index: 10100;
 }
 
 .modal-box {
@@ -585,6 +673,32 @@ input.tb-size-input {
   font-weight: 600;
   color: var(--md-text-secondary);
   margin-bottom: -8px;
+}
+
+.style-toggles-row,
+.callout-config-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inline-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--md-text-secondary);
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--md-text-primary);
+  cursor: pointer;
 }
 
 .modal-color-group {
@@ -664,7 +778,7 @@ input.tb-size-input {
   cursor: pointer;
 }
 
-/* ================= ÁREA DE EDIÇÃO (FOLHA ELEVADA MATERIAL) ================= */
+/* ================= ÁREA DE EDIÇÃO ================= */
 #editor-container {
   flex: 1;
   overflow-y: auto;
@@ -719,6 +833,7 @@ input.tb-size-input {
   border-radius: 2px;
 }
 
+/* Caixa de Destaque com Rótulo Superior Esquerdo */
 .callout-box {
   position: relative;
   display: block;
@@ -744,6 +859,17 @@ input.tb-size-input {
   pointer-events: none;
 }
 
+.callout-badge-title {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+  user-select: none;
+}
+
+/* Listas e Seleção de Marcadores */
 .custom-list {
   list-style: none;
   padding-left: 24px;
@@ -764,13 +890,18 @@ input.tb-size-input {
   min-width: 16px;
   text-align: center;
   border-radius: 4px;
-  transition: transform 0.1s;
+  transition: transform 0.1s, background 0.15s;
 }
 .list-bullet-marker:hover {
   background: var(--md-surface-variant);
   transform: scale(1.15);
 }
+.list-bullet-marker.bullet-selected {
+  background: var(--md-primary-container);
+  outline: 1.5px solid var(--md-primary);
+}
 
+/* Tabelas */
 .editor-table {
   border-collapse: collapse;
   margin: 12px 0;
@@ -787,7 +918,8 @@ input.tb-size-input {
   vertical-align: top;
   word-wrap: break-word;
 }
-.editor-table td.cell-selected {
+.editor-table td.cell-selected,
+.editor-table th.cell-selected {
   outline: 2px solid var(--md-primary);
   background-color: rgba(25, 118, 210, 0.12) !important;
 }
@@ -805,6 +937,7 @@ input.tb-size-input {
   background: var(--md-primary);
 }
 
+/* Imagens Redimensionáveis */
 .resizable-img-wrapper {
   display: inline-block;
   position: relative;
@@ -850,7 +983,7 @@ input.tb-size-input {
   padding: 5px 8px;
   display: none;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   z-index: 100;
   flex-wrap: wrap;
   max-width: 94vw;
@@ -866,30 +999,11 @@ input.tb-size-input {
   margin-right: 2px;
 }
 
-.tbl-bg-label {
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-#bullet-editor-popover {
-  position: fixed;
-  background: var(--md-surface);
-  border: 1px solid var(--md-outline-light);
-  border-radius: 12px;
-  padding: 10px;
-  display: none;
-  flex-direction: column;
-  gap: 6px;
-  z-index: 110;
-  font-size: 12px;
-}
-
 .popover-header {
   font-weight: 700;
   display: flex;
   justify-content: space-between;
+  align-items: center;
 }
 .close-popover {
   cursor: pointer;
@@ -897,14 +1011,15 @@ input.tb-size-input {
 .popover-symbols {
   display: flex;
   gap: 4px;
+  flex-wrap: wrap;
 }
 .popover-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .bullet-size-field {
-  width: 45px;
+  width: 52px;
 }
 
 @media (max-width: 768px) {
@@ -913,7 +1028,7 @@ input.tb-size-input {
     top: 0;
     bottom: 0;
     left: 0;
-    box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
   }
   #editor-container {
     padding: 10px;
