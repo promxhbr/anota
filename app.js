@@ -2270,7 +2270,6 @@ function applyFontFamilyChange(newFontFamily) {
   applyFormatting(el => {
     el.style.fontFamily = newFontFamily;
 
-    // Sobrescreve qualquer font-family inline herdado do OneNote / Word / Web nos filhos
     el.querySelectorAll('*').forEach(child => {
       if (!child.classList.contains('col-resizer') &&
           !child.classList.contains('row-resizer') &&
@@ -2280,7 +2279,6 @@ function applyFontFamilyChange(newFontFamily) {
       }
     });
 
-    // Atualiza também eventuais wrappers ancestrais que contenham exatamente o mesmo texto
     let parentEl = el.parentElement;
     while (parentEl && parentEl !== editorCanvas) {
       if (['SPAN', 'FONT'].includes(parentEl.tagName) &&
@@ -3137,16 +3135,14 @@ document.getElementById('tbl-del-table')?.addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   COLAGEM INTELIGENTE: IMAGENS (UPLOAD) E LIMPEZA DE FONTES EXTERNAS (ONENOTE)
+   COLAGEM INTELIGENTE E IMAGENS: REDIMENSIONAMENTO UNIVERSAL E EXCLUSÃO POR TECLA
    ========================================================================== */
 function sanitizePastedHtml(rawHtml) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, 'text/html');
 
-  // Remove metadados e estilos injetados pelo OneNote / Office / Web
   doc.querySelectorAll('meta, style, script, link, xml, o\\:p').forEach(el => el.remove());
 
-  // Converte tags legadas <font> em <span> sem atributo face
   doc.querySelectorAll('font').forEach(fontEl => {
     const span = doc.createElement('span');
     if (fontEl.color) span.style.color = fontEl.color;
@@ -3156,7 +3152,6 @@ function sanitizePastedHtml(rawHtml) {
     fontEl.replaceWith(span);
   });
 
-  // Remove font-family fixo e classes Mso* de todos os elementos colados
   doc.body.querySelectorAll('*').forEach(el => {
     el.removeAttribute('face');
     if (el.className && typeof el.className === 'string' && el.className.includes('Mso')) {
@@ -3211,7 +3206,6 @@ editorCanvas.addEventListener('paste', async (e) => {
     }
   }
 
-  // Higieniza HTML externo (OneNote, Word, páginas web) removendo font-family fixo
   const htmlData = clipboardData.getData('text/html');
   if (htmlData) {
     e.preventDefault();
@@ -3223,6 +3217,32 @@ editorCanvas.addEventListener('paste', async (e) => {
     scheduleAutoSave();
   }
 });
+
+function wrapExistingImgElement(img) {
+  if (!img || img.closest('.resizable-img-wrapper')) return;
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'resizable-img-wrapper';
+  wrapper.contentEditable = 'false';
+
+  const currentWidth = img.style.width || (img.getAttribute('width') ? img.getAttribute('width') + 'px' : '') || (img.offsetWidth > 0 ? img.offsetWidth + 'px' : '360px');
+  wrapper.style.width = currentWidth;
+  img.removeAttribute('width');
+  img.removeAttribute('height');
+  img.style.width = '100%';
+  img.style.height = 'auto';
+
+  img.parentNode.insertBefore(wrapper, img);
+  wrapper.appendChild(img);
+
+  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
+    const handle = document.createElement('div');
+    handle.className = `img-handle ${pos}`;
+    wrapper.appendChild(handle);
+  });
+
+  setupImageResizer(wrapper);
+}
 
 function createResizableImage(src) {
   const wrapper = document.createElement('div');
@@ -3251,6 +3271,14 @@ function clearImageSelections() {
 function setupImageResizer(wrapper) {
   if (wrapper.dataset.resizerBound === '1') return;
   wrapper.dataset.resizerBound = '1';
+
+  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
+    if (!wrapper.querySelector(`.img-handle.${pos}`)) {
+      const handle = document.createElement('div');
+      handle.className = `img-handle ${pos}`;
+      wrapper.appendChild(handle);
+    }
+  });
 
   wrapper.addEventListener('mousedown', (e) => {
     e.stopPropagation();
@@ -3294,6 +3322,23 @@ document.addEventListener('mousedown', (e) => {
   if (!e.target.closest('.resizable-img-wrapper')) {
     clearImageSelections();
   }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+
+  const selectedImgWrapper = editorCanvas.querySelector('.resizable-img-wrapper.selected');
+  if (!selectedImgWrapper) return;
+
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+  e.preventDefault();
+  e.stopPropagation();
+  pushUndoState();
+  selectedImgWrapper.remove();
+  recordPostActionState();
+  scheduleAutoSave();
 });
 
 /* ==========================================================================
@@ -3369,6 +3414,7 @@ function migrateLegacyListItems() {
 
 function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.editor-table').forEach(setupTableInteractions);
+  editorCanvas.querySelectorAll('img').forEach(wrapExistingImgElement);
   editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
   migrateLegacyListItems();
 
