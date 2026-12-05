@@ -3343,13 +3343,98 @@ document.getElementById('tbl-del-table')?.addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   COLAGEM INTELIGENTE E IMAGENS: REDIMENSIONAMENTO, MENU FLUTUANTE E EXCLUSÃO
+   COLAGEM INTELIGENTE (LISTAS, TABELAS, TEXTO) E IMAGENS
    ========================================================================== */
+function getOrderedMarkerForIndex(olEl, indexZeroBased) {
+  const typeAttr = (olEl.getAttribute('type') || '1').trim();
+  const startAttr = parseInt(olEl.getAttribute('start') || '1', 10) || 1;
+  const num = startAttr + indexZeroBased;
+
+  if (typeAttr === 'a') {
+    return `${String.fromCharCode(97 + ((num - 1) % 26))}.`;
+  }
+  if (typeAttr === 'A') {
+    return `${String.fromCharCode(65 + ((num - 1) % 26))}.`;
+  }
+  if (typeAttr === 'i') {
+    return `${toRoman(num).toLowerCase()}.`;
+  }
+  if (typeAttr === 'I') {
+    return `${toRoman(num)}.`;
+  }
+  return `${num}.`;
+}
+
+function normalizeExternalListsInDoc(doc) {
+  const allLists = Array.from(doc.querySelectorAll('ul, ol')).reverse();
+
+  allLists.forEach(listEl => {
+    if (listEl.classList.contains('custom-list')) return;
+
+    const isOrdered = listEl.tagName === 'OL';
+    const parentLi = listEl.parentElement?.closest('li');
+    const baseLevel = parentLi ? (parseInt(parentLi.dataset.level || '0', 10) || 0) + 1 : 0;
+
+    const ulCustom = doc.createElement('ul');
+    ulCustom.className = 'custom-list';
+
+    let itemIndex = 0;
+
+    Array.from(listEl.children).forEach(child => {
+      if (child.tagName !== 'LI') return;
+
+      const nestedList = child.querySelector(':scope > ul, :scope > ol');
+      if (nestedList) nestedList.remove();
+
+      const innerHtml = child.innerHTML.trim();
+      const markerText = isOrdered
+        ? getOrderedMarkerForIndex(listEl, itemIndex)
+        : '•';
+
+      const li = doc.createElement('li');
+      li.dataset.level = String(baseLevel);
+      if (baseLevel > 0) li.style.marginLeft = (baseLevel * 28) + 'px';
+
+      const bullet = doc.createElement('span');
+      bullet.className = 'list-bullet-marker';
+      bullet.contentEditable = 'false';
+      bullet.textContent = markerText;
+      bullet.style.color = activeListColor || '#1976d2';
+      bullet.style.fontSize = '15px';
+
+      const contentSpan = doc.createElement('span');
+      contentSpan.className = 'list-item-content';
+      contentSpan.innerHTML = innerHtml || '<br>';
+
+      li.appendChild(bullet);
+      li.appendChild(contentSpan);
+      ulCustom.appendChild(li);
+
+      if (nestedList && nestedList.classList.contains('custom-list')) {
+        Array.from(nestedList.children).forEach(subLi => {
+          const curSubLvl = parseInt(subLi.dataset.level || '0', 10) || 0;
+          const nextSubLvl = Math.max(baseLevel + 1, curSubLvl);
+          subLi.dataset.level = String(nextSubLvl);
+          subLi.style.marginLeft = (nextSubLvl * 28) + 'px';
+          ulCustom.appendChild(subLi);
+        });
+      }
+
+      itemIndex++;
+    });
+
+    if (ulCustom.children.length > 0) {
+      listEl.replaceWith(ulCustom);
+    }
+  });
+}
+
 function sanitizePastedHtml(rawHtml) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, 'text/html');
 
   doc.querySelectorAll('meta, style, script, link, xml, o\\:p, colgroup, col').forEach(el => el.remove());
+  normalizeExternalListsInDoc(doc);
 
   doc.querySelectorAll('font').forEach(fontEl => {
     const span = doc.createElement('span');
@@ -3406,6 +3491,7 @@ function sanitizePastedHtml(rawHtml) {
 
   doc.body.querySelectorAll('*').forEach(el => {
     if (el.closest('table') && (el.tagName === 'TABLE' || el.tagName === 'TD' || el.tagName === 'TH')) return;
+    if (el.closest('ul.custom-list') && (el.tagName === 'UL' || el.tagName === 'LI' || el.classList.contains('list-bullet-marker') || el.classList.contains('list-item-content'))) return;
 
     el.removeAttribute('face');
     el.removeAttribute('id');
