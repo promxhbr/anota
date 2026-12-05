@@ -275,12 +275,10 @@ function commitTypingSnapshot() {
 
 function pushUndoState() {
   clearTimeout(typingUndoTimer);
-  // Salva o estado atual antes de aplicar uma nova alteração estrutural/formatação
   commitTypingSnapshot();
 }
 
 function recordPostActionState() {
-  // Atualiza a referência após uma alteração programática para que o próximo Ctrl+Z volte exatamente um passo
   const current = getCleanEditorHtmlSnapshot();
   if (undoStack.length === 0 || undoStack[undoStack.length - 1] !== current) {
     undoStack.push(current);
@@ -293,7 +291,6 @@ function performUndo() {
   clearTimeout(typingUndoTimer);
   const current = getCleanEditorHtmlSnapshot();
 
-  // Se houve digitação recente ainda não confirmada como último item da pilha, volta para o último estado confirmado
   if (undoStack.length > 0 && current !== undoStack[undoStack.length - 1]) {
     const targetHtml = undoStack[undoStack.length - 1];
     editorCanvas.innerHTML = targetHtml;
@@ -303,7 +300,6 @@ function performUndo() {
     return;
   }
 
-  // Caso contrário, recua um passo na pilha
   if (undoStack.length > 1) {
     undoStack.pop();
     const targetHtml = undoStack[undoStack.length - 1];
@@ -1086,7 +1082,6 @@ function applyLineSpacingPx(pxVal) {
   pushUndoState();
   targets.forEach(blk => {
     const compSize = parseFloat(window.getComputedStyle(blk).fontSize) || 15;
-    // Soma o tamanho da fonte com o espaçamento extra em pixels entre as linhas
     blk.style.lineHeight = (compSize + val) + 'px';
     blk.dataset.lineSpacing = val;
   });
@@ -1729,7 +1724,6 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
   if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
     const selectedBlocks = collectSelectedParagraphBlocks(sel);
 
-    // Caso 1: Vários parágrafos selecionados -> todos viram itens da mesma lista
     if (selectedBlocks.length > 1) {
       const firstBlock = selectedBlocks[0];
       selectedBlocks.forEach((blk, idx) => {
@@ -1752,7 +1746,6 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
       return;
     }
 
-    // Caso 2: Seleção parcial de texto com quebras de linha ou trecho inline
     if (!sel.isCollapsed) {
       const range = sel.getRangeAt(0);
       const singleBlock = selectedBlocks[0];
@@ -1789,7 +1782,6 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
       return;
     }
 
-    // Caso 3: Apenas o cursor piscando em uma linha/parágrafo
     const block = getClosestBlock(sel.anchorNode);
     if (block && block !== editorCanvas && block.tagName === 'LI') {
       const bullet = block.querySelector('.list-bullet-marker');
@@ -1813,7 +1805,6 @@ function convertSelectionToCustomList(sym, color = activeListColor) {
     }
   }
 
-  // Fallback se não houver seleção no editor
   const li = createListItemElement(formatSequenceMarker(sym, 0), '', color, 0);
   ul.appendChild(li);
   insertNodeAtCursor(ul);
@@ -1835,7 +1826,6 @@ function handleEnterInsideList(e, li) {
   const currentLevel = parseInt(li.dataset.level || '0', 10) || 0;
   const itemText = getListItemTextWithoutBullet(li);
 
-  // Se pressionar Enter em um item vazio, sai da lista e cria um parágrafo normal
   if (itemText === '') {
     const p = document.createElement('p');
     p.innerHTML = '<br>';
@@ -1857,7 +1847,6 @@ function handleEnterInsideList(e, li) {
     return;
   }
 
-  // Divide o conteúdo dentro de .list-item-content para que o texto após o cursor vá para o novo item ao lado do ícone
   const sel = window.getSelection();
   let trailingHtml = '';
   if (sel && sel.rangeCount > 0 && contentBox) {
@@ -2191,7 +2180,7 @@ document.getElementById('anchor-return-close')?.addEventListener('click', () => 
 });
 
 /* ==========================================================================
-   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, TAMANHO DE FONTE E RECUO/HIERARQUIA
+   EDITOR DE TEXTO: PRESERVAÇÃO DE SELEÇÃO, FONTE E TAMANHO
    ========================================================================== */
 function saveCurrentSelection() {
   const sel = window.getSelection();
@@ -2207,11 +2196,24 @@ function restoreSavedSelection() {
   sel.addRange(savedSelectionRange);
 }
 
+function unwrapLegacyFontTags(rootEl) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll('font').forEach(fontEl => {
+    const span = document.createElement('span');
+    if (fontEl.color) span.style.color = fontEl.color;
+    while (fontEl.firstChild) {
+      span.appendChild(fontEl.firstChild);
+    }
+    fontEl.replaceWith(span);
+  });
+}
+
 function applyFormatting(callback) {
   pushUndoState();
 
   if (selectedCells.size > 0) {
     selectedCells.forEach(cell => {
+      unwrapLegacyFontTags(cell);
       callback(cell);
       cell.querySelectorAll('*').forEach(child => {
         if (!child.classList.contains('col-resizer') &&
@@ -2228,7 +2230,10 @@ function applyFormatting(callback) {
 
   const multiSpans = editorCanvas.querySelectorAll('.ctrl-multi-selected');
   if (multiSpans.length > 0) {
-    multiSpans.forEach(span => callback(span));
+    multiSpans.forEach(span => {
+      unwrapLegacyFontTags(span);
+      callback(span);
+    });
   } else {
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
@@ -2236,24 +2241,55 @@ function applyFormatting(callback) {
       const span = document.createElement('span');
       try {
         range.surroundContents(span);
-        callback(span);
       } catch (e) {
         const frag = range.extractContents();
         span.appendChild(frag);
         range.insertNode(span);
-        callback(span);
       }
+      unwrapLegacyFontTags(span);
+      callback(span);
+
       sel.removeAllRanges();
       const newRange = document.createRange();
       newRange.selectNodeContents(span);
       sel.addRange(newRange);
       savedSelectionRange = newRange.cloneRange();
     } else if (activeCell && activeTable && activeTable.contains(activeCell)) {
+      unwrapLegacyFontTags(activeCell);
       callback(activeCell);
     }
   }
   recordPostActionState();
   scheduleAutoSave();
+}
+
+function applyFontFamilyChange(newFontFamily) {
+  if (selectedCells.size === 0) restoreSavedSelection();
+
+  applyFormatting(el => {
+    el.style.fontFamily = newFontFamily;
+
+    // Sobrescreve qualquer font-family inline herdado do OneNote / Word / Web nos filhos
+    el.querySelectorAll('*').forEach(child => {
+      if (!child.classList.contains('col-resizer') &&
+          !child.classList.contains('row-resizer') &&
+          !child.classList.contains('table-corner-resizer') &&
+          !child.classList.contains('list-bullet-marker')) {
+        child.style.fontFamily = newFontFamily;
+      }
+    });
+
+    // Atualiza também eventuais wrappers ancestrais que contenham exatamente o mesmo texto
+    let parentEl = el.parentElement;
+    while (parentEl && parentEl !== editorCanvas) {
+      if (['SPAN', 'FONT'].includes(parentEl.tagName) &&
+          parentEl.textContent.trim() === el.textContent.trim()) {
+        parentEl.style.fontFamily = newFontFamily;
+        parentEl.removeAttribute('face');
+      }
+      parentEl = parentEl.parentElement;
+    }
+  });
 }
 
 function normalizeBlockVerticalSpacing(block, newSizePx) {
@@ -2377,8 +2413,10 @@ document.querySelectorAll('[data-cmd]').forEach(btn => {
   });
 });
 
-document.getElementById('font-family-select')?.addEventListener('change', (e) => {
-  applyFormatting(el => el.style.fontFamily = e.target.value);
+const fontFamilySelect = document.getElementById('font-family-select');
+fontFamilySelect?.addEventListener('mousedown', saveCurrentSelection);
+fontFamilySelect?.addEventListener('change', (e) => {
+  applyFontFamilyChange(e.target.value);
 });
 
 function toggleTextCase() {
@@ -2529,7 +2567,6 @@ function adjustParagraphIndent(deltaPx) {
   }
 
   targetBlocks.forEach(block => {
-    // Se for um item de lista (<li data-level="...">), altera sua hierarquia por nível (0, 1, 2, 3...)
     if (block.tagName === 'LI' && block.closest('ul.custom-list')) {
       const curLevel = parseInt(block.dataset.level || '0', 10) || 0;
       const step = deltaPx > 0 ? 1 : -1;
@@ -3099,37 +3136,90 @@ document.getElementById('tbl-del-table')?.addEventListener('click', () => {
 });
 
 /* ==========================================================================
-   IMAGENS: UPLOAD AUTOMÁTICO E SELEÇÃO LIMPA (DESMARCA AO CLICAR FORA)
+   COLAGEM INTELIGENTE: IMAGENS (UPLOAD) E LIMPEZA DE FONTES EXTERNAS (ONENOTE)
    ========================================================================== */
+function sanitizePastedHtml(rawHtml) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rawHtml, 'text/html');
+
+  // Remove metadados e estilos injetados pelo OneNote / Office / Web
+  doc.querySelectorAll('meta, style, script, link, xml, o\\:p').forEach(el => el.remove());
+
+  // Converte tags legadas <font> em <span> sem atributo face
+  doc.querySelectorAll('font').forEach(fontEl => {
+    const span = doc.createElement('span');
+    if (fontEl.color) span.style.color = fontEl.color;
+    while (fontEl.firstChild) {
+      span.appendChild(fontEl.firstChild);
+    }
+    fontEl.replaceWith(span);
+  });
+
+  // Remove font-family fixo e classes Mso* de todos os elementos colados
+  doc.body.querySelectorAll('*').forEach(el => {
+    el.removeAttribute('face');
+    if (el.className && typeof el.className === 'string' && el.className.includes('Mso')) {
+      el.removeAttribute('class');
+    }
+    if (el.style) {
+      el.style.removeProperty('font-family');
+      el.style.removeProperty('mso-fareast-font-family');
+      el.style.removeProperty('mso-bidi-font-family');
+      el.style.removeProperty('mso-ascii-font-family');
+      el.style.removeProperty('mso-hansi-font-family');
+    }
+    if (el.getAttribute('style') === '') {
+      el.removeAttribute('style');
+    }
+  });
+
+  return doc.body.innerHTML;
+}
+
 editorCanvas.addEventListener('paste', async (e) => {
-  const items = (e.clipboardData || e.originalEvent.clipboardData)?.items;
-  if (!items) return;
+  const clipboardData = e.clipboardData || e.originalEvent?.clipboardData;
+  if (!clipboardData) return;
 
-  for (const item of items) {
-    if (item.type.indexOf('image') !== -1) {
-      e.preventDefault();
-      const blob = item.getAsFile();
-      const ext = blob.type.split('/')[1] || 'png';
-      const filePath = `${currentUser.id}/${Date.now()}.${ext}`;
+  const items = clipboardData.items;
+  if (items) {
+    for (const item of items) {
+      if (item.type.indexOf('image') !== -1) {
+        e.preventDefault();
+        const blob = item.getAsFile();
+        const ext = blob.type.split('/')[1] || 'png';
+        const filePath = `${currentUser.id}/${Date.now()}.${ext}`;
 
-      setSyncStatus('saving', 'Enviando imagem...');
-      const { error: upErr } = await sb.storage
-        .from('caderno-imagens')
-        .upload(filePath, blob, { contentType: blob.type });
+        setSyncStatus('saving', 'Enviando imagem...');
+        const { error: upErr } = await sb.storage
+          .from('caderno-imagens')
+          .upload(filePath, blob, { contentType: blob.type });
 
-      if (upErr) {
-        alert('Erro ao enviar imagem para o Storage: ' + upErr.message);
-        setSyncStatus('error', 'Erro no upload');
+        if (upErr) {
+          alert('Erro ao enviar imagem para o Storage: ' + upErr.message);
+          setSyncStatus('error', 'Erro no upload');
+          return;
+        }
+
+        const { data: pubUrl } = sb.storage.from('caderno-imagens').getPublicUrl(filePath);
+        pushUndoState();
+        createResizableImage(pubUrl.publicUrl);
+        recordPostActionState();
+        scheduleAutoSave();
         return;
       }
-
-      const { data: pubUrl } = sb.storage.from('caderno-imagens').getPublicUrl(filePath);
-      pushUndoState();
-      createResizableImage(pubUrl.publicUrl);
-      recordPostActionState();
-      scheduleAutoSave();
-      return;
     }
+  }
+
+  // Higieniza HTML externo (OneNote, Word, páginas web) removendo font-family fixo
+  const htmlData = clipboardData.getData('text/html');
+  if (htmlData) {
+    e.preventDefault();
+    pushUndoState();
+    const cleanHtml = sanitizePastedHtml(htmlData);
+    document.execCommand('insertHTML', false, cleanHtml);
+    rebindDynamicElements();
+    recordPostActionState();
+    scheduleAutoSave();
   }
 });
 
@@ -3288,7 +3378,6 @@ function rebindDynamicElements() {
       const currentLi = bullet.closest('li');
       const currentLevel = currentLi ? (parseInt(currentLi.dataset.level || '0', 10) || 0) : 0;
 
-      // Segundo clique no mesmo marcador seleciona apenas os marcadores do MESMO nível hierárquico
       if (activeBulletEl === bullet && selectedBullets.length === 1 && parentUl) {
         const sameLevelBullets = [];
         parentUl.querySelectorAll('li').forEach(itemLi => {
