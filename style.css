@@ -1699,7 +1699,7 @@ ul.custom-list li {
   flex-shrink: 0;
   transition: background-color 0.25s ease, box-shadow 0.25s ease;
   box-shadow: 0 0 0 2px rgba(46, 125, 50, 0.18);
-  cursor: help;
+  cursor: default;
 }
 
 #sync-badge.saving {
