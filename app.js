@@ -673,6 +673,29 @@ function renderNotebooksTree() {
   });
 }
 
+function getPageSublevel(page) {
+  if (typeof page.sublevel === 'number' && !isNaN(page.sublevel)) {
+    return Math.max(0, Math.min(2, page.sublevel));
+  }
+  return page.is_subpage ? 1 : 0;
+}
+
+async function persistPageHierarchy(page) {
+  const lvl = getPageSublevel(page);
+  page.sublevel = lvl;
+  page.is_subpage = lvl > 0;
+
+  const { error } = await sb.from('pages')
+    .update({ is_subpage: page.is_subpage, sublevel: lvl })
+    .eq('id', page.id);
+
+  if (error) {
+    await sb.from('pages')
+      .update({ is_subpage: page.is_subpage })
+      .eq('id', page.id);
+  }
+}
+
 function renderPagesList() {
   const list = document.getElementById('pages-list');
   list.innerHTML = '';
@@ -683,18 +706,21 @@ function renderPagesList() {
 
   const secPages = pages.filter(p => p.section_id === activeSectionId);
   secPages.forEach((page, idx) => {
+    const lvl = getPageSublevel(page);
+    const levelClass = lvl === 2 ? 'subpage-item-lvl2' : (lvl === 1 ? 'subpage-item' : 'page-item');
+
     const li = document.createElement('li');
-    li.className = 'tree-item ' + (page.is_subpage ? 'subpage-item' : 'page-item') + (page.id === activePageId ? ' active' : '');
+    li.className = 'tree-item ' + levelClass + (page.id === activePageId ? ' active' : '');
     li.draggable = true;
 
-    if (!page.is_subpage) li.style.borderLeftColor = accentColor;
+    if (lvl === 0) li.style.borderLeftColor = accentColor;
     if (page.id === activePageId) li.style.borderColor = accentColor;
 
     li.innerHTML = `
       <span class="item-title">${escapeHtml(page.title || 'Sem título')}</span>
       <div class="item-actions">
-        <button class="mini-icon-btn promote-btn" title="Página Principal (←)">←</button>
-        <button class="mini-icon-btn demote-btn" title="Subpágina (→)">→</button>
+        ${lvl > 0 ? '<button class="mini-icon-btn promote-btn" title="Recuar nível (←)">←</button>' : ''}
+        ${lvl < 2 ? '<button class="mini-icon-btn demote-btn" title="Avançar subnível (→)">→</button>' : ''}
         <button class="mini-icon-btn edit-btn" title="Editar Página">✎</button>
       </div>
     `;
@@ -706,18 +732,26 @@ function renderPagesList() {
       loadActivePageIntoEditor();
     });
 
-    li.querySelector('.promote-btn').addEventListener('click', async (e) => {
+    li.querySelector('.promote-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      page.is_subpage = false;
-      renderPagesList();
-      await sb.from('pages').update({ is_subpage: false }).eq('id', page.id);
+      const currentLvl = getPageSublevel(page);
+      if (currentLvl > 0) {
+        page.sublevel = currentLvl - 1;
+        page.is_subpage = page.sublevel > 0;
+        renderPagesList();
+        await persistPageHierarchy(page);
+      }
     });
 
-    li.querySelector('.demote-btn').addEventListener('click', async (e) => {
+    li.querySelector('.demote-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      page.is_subpage = true;
-      renderPagesList();
-      await sb.from('pages').update({ is_subpage: true }).eq('id', page.id);
+      const currentLvl = getPageSublevel(page);
+      if (currentLvl < 2) {
+        page.sublevel = currentLvl + 1;
+        page.is_subpage = true;
+        renderPagesList();
+        await persistPageHierarchy(page);
+      }
     });
 
     li.querySelector('.edit-btn').addEventListener('click', (e) => {
@@ -740,17 +774,30 @@ function renderPagesList() {
 
       if (!isNaN(fromIdx)) {
         const movedItem = secPages.splice(fromIdx, 1)[0];
-        if (deltaX > 25) movedItem.is_subpage = true;
-        else if (deltaX < -25) movedItem.is_subpage = false;
+        let curLvl = getPageSublevel(movedItem);
+
+        if (deltaX > 25) curLvl = Math.min(2, curLvl + 1);
+        else if (deltaX < -25) curLvl = Math.max(0, curLvl - 1);
+
+        movedItem.sublevel = curLvl;
+        movedItem.is_subpage = curLvl > 0;
 
         secPages.splice(idx, 0, movedItem);
         secPages.forEach((p, i) => p.position = i);
         pages.sort((a, b) => a.position - b.position);
         renderPagesList();
 
-        await Promise.all(secPages.map((p, i) =>
-          sb.from('pages').update({ position: i, is_subpage: p.is_subpage }).eq('id', p.id)
-        ));
+        await Promise.all(secPages.map(async (p, i) => {
+          const pLvl = getPageSublevel(p);
+          const { error } = await sb.from('pages')
+            .update({ position: i, is_subpage: pLvl > 0, sublevel: pLvl })
+            .eq('id', p.id);
+          if (error) {
+            await sb.from('pages')
+              .update({ position: i, is_subpage: pLvl > 0 })
+              .eq('id', p.id);
+          }
+        }));
       }
     });
 
@@ -797,19 +844,25 @@ document.getElementById('add-page-btn')?.addEventListener('click', async () => {
     return;
   }
   const count = pages.filter(p => p.section_id === activeSectionId).length;
-  const { data: pg } = await sb.from('pages').insert({
-    user_id: currentUser.id, section_id: activeSectionId, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, position: count
+  let { data: pg, error } = await sb.from('pages').insert({
+    user_id: currentUser.id, section_id: activeSectionId, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, sublevel: 0, position: count
   }).select().single();
-  pages.push(pg);
 
-  activePageId = pg.id;
-  renderPagesList();
-  loadActivePageIntoEditor();
-  document.getElementById('page-title-input').focus();
-});
+  if (error) {
+    const fallback = await sb.from('pages').insert({
+      user_id: currentUser.id, section_id: activeSectionId, title: 'Nova Página', content: '<p><br></p>', is_subpage: false, position: count
+    }).select().single();
+    pg = fallback.data;
+  }
 
-document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
-  document.getElementById('sidebar').classList.toggle('collapsed');
+  if (pg) {
+    pg.sublevel = 0;
+    pages.push(pg);
+    activePageId = pg.id;
+    renderPagesList();
+    loadActivePageIntoEditor();
+    document.getElementById('page-title-input').focus();
+  }
 });
 
 /* ==========================================================================
