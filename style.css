@@ -1067,12 +1067,19 @@ select.tool-select {
 }
 
 .page-sheet {
-  max-width: 900px;
-  width: 100%;
-  margin: 0 auto;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
+    max-width: 900px;
+    width: 100%;
+    margin: 0 auto;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background-color: #ffffff;
+    padding-top: 10px;
+    padding-left: 80px;
+    padding-right: 80px;
+    padding-bottom: 20px;
+    border-radius: 5px 30px 30px 5px;
+    border-left: 5px solid #e9ecff !important;
 }
 
 .page-title-input {
