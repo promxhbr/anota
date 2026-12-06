@@ -1777,8 +1777,9 @@ function createListItemElementFromHtml(symbolText, innerHtml, color = activeList
   contentSpan.style.whiteSpace = 'pre-wrap';
 
   const cleanedHtml = (innerHtml || '')
-    .replace(/<\/(p|div)>/gi, '')
+    .replace(/<\/(p|div)>/gi, '<br>')
     .replace(/<(p|div)[^>]*>/gi, '')
+    .replace(/(<br\s*\/?>\s*){2,}/gi, '<br>')
     .replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '')
     .trim();
 
@@ -3560,18 +3561,115 @@ function getOrderedMarkerForIndex(olEl, indexZeroBased) {
   return `${num}.`;
 }
 
+function flattenBlockChildrenToInlineHtml(container) {
+  const frag = document.createDocumentFragment();
+  Array.from(container.childNodes).forEach(node => {
+    if (node.nodeType === 3) {
+      frag.appendChild(node.cloneNode(true));
+    } else if (node.nodeType === 1) {
+      const tag = node.tagName;
+      if (['P', 'DIV', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(tag)) {
+        const innerFrag = flattenBlockChildrenToInlineHtml(node);
+        if (frag.childNodes.length > 0) {
+          frag.appendChild(document.createElement('br'));
+        }
+        frag.appendChild(innerFrag);
+      } else {
+        frag.appendChild(node.cloneNode(true));
+      }
+    }
+  });
+  const temp = document.createElement('div');
+  temp.appendChild(frag);
+  return temp.innerHTML
+    .replace(/(<br\s*\/?>\s*){2,}/gi, '<br>')
+    .replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '')
+    .trim();
+}
+
 function extractCleanItemHtmlFromLi(liEl) {
   const clone = liEl.cloneNode(true);
   clone.querySelectorAll('ul, ol, .list-bullet-marker').forEach(el => el.remove());
 
-  const children = Array.from(clone.childNodes).filter(n => {
-    return !(n.nodeType === 3 && !n.textContent.trim());
-  });
-  if (children.length === 1 && children[0].nodeType === 1 && ['P', 'DIV'].includes(children[0].tagName)) {
-    return children[0].innerHTML.trim() || '\u200B';
-  }
+  const flatHtml = flattenBlockChildrenToInlineHtml(clone);
+  return flatHtml || '\u200B';
+}
 
-  return clone.innerHTML.trim() || '\u200B';
+function normalizeVisualPseudoListsInDoc(doc) {
+  const markerRegex = /^(\s*)(?:[•●○▪▫■□▸▹►▻‣⁃–—*-]|\d+\.|[a-zA-Z]\.|[IVXLCDM]+\.)\s+/;
+  const blockNodes = Array.from(doc.body.querySelectorAll('p, div')).filter(el => {
+    if (el.closest('ul, ol, table')) return false;
+    return !el.querySelector('p, div, ul, ol, table');
+  });
+
+  let run = [];
+  const flushRun = () => {
+    if (run.length < 2) {
+      run = [];
+      return;
+    }
+    const ulCustom = doc.createElement('ul');
+    ulCustom.className = 'custom-list';
+
+    run.forEach((item, idx) => {
+      const li = doc.createElement('li');
+      li.dataset.level = '0';
+      li.style.display = 'flex';
+      li.style.alignItems = 'baseline';
+      li.style.flexWrap = 'nowrap';
+
+      const bullet = doc.createElement('span');
+      bullet.className = 'list-bullet-marker';
+      bullet.contentEditable = 'false';
+      bullet.textContent = item.marker;
+      bullet.style.color = activeListColor || '#1976d2';
+      bullet.style.fontSize = '15px';
+      bullet.style.flexShrink = '0';
+
+      const contentSpan = doc.createElement('span');
+      contentSpan.className = 'list-item-content';
+      contentSpan.style.display = 'inline-block';
+      contentSpan.style.flex = '1';
+      contentSpan.style.minWidth = '0';
+      contentSpan.style.whiteSpace = 'pre-wrap';
+      contentSpan.innerHTML = item.html || '\u200B';
+
+      li.appendChild(bullet);
+      li.appendChild(contentSpan);
+      ulCustom.appendChild(li);
+
+      if (idx === 0) {
+        item.el.replaceWith(ulCustom);
+      } else {
+        item.el.remove();
+      }
+    });
+
+    run = [];
+  };
+
+  blockNodes.forEach(el => {
+    if (!el.isConnected) return;
+    const text = (el.textContent || '').replace(/\u00A0/g, ' ');
+    const match = text.match(markerRegex);
+    if (match) {
+      const rawMarker = match[0].trim();
+      const isBulletSym = /^[•●○▪▫■□▸▹►▻‣⁃–—*-]$/.test(rawMarker);
+      const marker = isBulletSym ? '•' : rawMarker;
+
+      const clone = el.cloneNode(true);
+      const walker = doc.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+      let firstText = walker.nextNode();
+      if (firstText) {
+        firstText.nodeValue = firstText.nodeValue.replace(/^\s*(?:[•●○▪▫■□▸▹►▻‣⁃–—*-]|\d+\.|[a-zA-Z]\.|[IVXLCDM]+\.)\s+/, '');
+      }
+      const cleanHtml = flattenBlockChildrenToInlineHtml(clone);
+      run.push({ el, marker, html: cleanHtml });
+    } else {
+      flushRun();
+    }
+  });
+  flushRun();
 }
 
 function normalizeExternalListsInDoc(doc) {
@@ -3595,12 +3693,7 @@ function normalizeExternalListsInDoc(doc) {
       const nestedLists = Array.from(child.querySelectorAll(':scope > ul, :scope > ol'));
       nestedLists.forEach(nl => nl.remove());
 
-      const innerHtml = extractCleanItemHtmlFromLi(child)
-        .replace(/<\/(p|div)>/gi, '<br>')
-        .replace(/<(p|div)[^>]*>/gi, '')
-        .replace(/(<br\s*\/?>\s*){2,}/gi, '<br>')
-        .replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '')
-        .trim() || '\u200B';
+      const innerHtml = extractCleanItemHtmlFromLi(child);
 
       const markerText = isOrdered
         ? getOrderedMarkerForIndex(listEl, itemIndex)
@@ -3652,6 +3745,8 @@ function normalizeExternalListsInDoc(doc) {
       listEl.replaceWith(ulCustom);
     }
   });
+
+  normalizeVisualPseudoListsInDoc(doc);
 }
 
 function sanitizePastedHtml(rawHtml) {
@@ -3850,7 +3945,7 @@ editorCanvas.addEventListener('paste', async (e) => {
 
       if (allPastedLis.length > 0 && targetContentBox) {
         const firstLi = allPastedLis[0];
-        const firstHtml = firstLi.querySelector('.list-item-content')?.innerHTML || '\u200B';
+        const firstHtml = flattenBlockChildrenToInlineHtml(firstLi.querySelector('.list-item-content') || firstLi) || '\u200B';
         const isTargetEmpty = getListItemTextWithoutBullet(currentLi) === '';
 
         if (isTargetEmpty) {
@@ -3870,8 +3965,17 @@ editorCanvas.addEventListener('paste', async (e) => {
 
         let insertAfterNode = currentLi;
         for (let i = 1; i < allPastedLis.length; i++) {
-          insertAfterNode.after(allPastedLis[i]);
-          insertAfterNode = allPastedLis[i];
+          const srcLi = allPastedLis[i];
+          const srcBullet = srcLi.querySelector('.list-bullet-marker');
+          const srcBox = srcLi.querySelector('.list-item-content');
+          const normalizedLi = createListItemElementFromHtml(
+            srcBullet ? srcBullet.textContent.trim() : '•',
+            flattenBlockChildrenToInlineHtml(srcBox || srcLi),
+            srcBullet?.style.color || activeListColor,
+            parseInt(srcLi.dataset.level || '0', 10) || 0
+          );
+          insertAfterNode.after(normalizedLi);
+          insertAfterNode = normalizedLi;
         }
 
         rebindDynamicElements();
@@ -3882,7 +3986,25 @@ editorCanvas.addEventListener('paste', async (e) => {
       }
     }
 
-    document.execCommand('insertHTML', false, cleanHtml);
+    if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      if (!sel.isCollapsed) range.deleteContents();
+
+      const frag = range.createContextualFragment(cleanHtml);
+      const lastInserted = frag.lastChild;
+      range.insertNode(frag);
+
+      if (lastInserted) {
+        const afterRange = document.createRange();
+        afterRange.setStartAfter(lastInserted);
+        afterRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(afterRange);
+      }
+    } else {
+      editorCanvas.insertAdjacentHTML('beforeend', cleanHtml);
+    }
+
     rebindDynamicElements();
     recordPostActionState();
     scheduleAutoSave();
