@@ -3561,30 +3561,21 @@ function getOrderedMarkerForIndex(olEl, indexZeroBased) {
   return `${num}.`;
 }
 
+function normalizeSoftWrappedTextInHtml(htmlStr) {
+  return (htmlStr || '')
+    .replace(/<\/(p|div|blockquote|h[1-6])>/gi, ' ')
+    .replace(/<(p|div|blockquote|h[1-6])[^>]*>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/^\s+|\s+$/g, '');
+}
+
 function flattenBlockChildrenToInlineHtml(container) {
-  const frag = document.createDocumentFragment();
-  Array.from(container.childNodes).forEach(node => {
-    if (node.nodeType === 3) {
-      frag.appendChild(node.cloneNode(true));
-    } else if (node.nodeType === 1) {
-      const tag = node.tagName;
-      if (['P', 'DIV', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(tag)) {
-        const innerFrag = flattenBlockChildrenToInlineHtml(node);
-        if (frag.childNodes.length > 0) {
-          frag.appendChild(document.createElement('br'));
-        }
-        frag.appendChild(innerFrag);
-      } else {
-        frag.appendChild(node.cloneNode(true));
-      }
-    }
-  });
   const temp = document.createElement('div');
-  temp.appendChild(frag);
-  return temp.innerHTML
-    .replace(/(<br\s*\/?>\s*){2,}/gi, '<br>')
-    .replace(/^(<br\s*\/?>)+|(<br\s*\/?>)+$/gi, '')
-    .trim();
+  temp.innerHTML = container.innerHTML || '';
+  return normalizeSoftWrappedTextInHtml(temp.innerHTML);
 }
 
 function extractCleanItemHtmlFromLi(liEl) {
@@ -3918,6 +3909,12 @@ editorCanvas.addEventListener('paste', async (e) => {
     }
   }
 
+  const sel = window.getSelection();
+  const anchorEl = sel && sel.rangeCount > 0
+    ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
+    : null;
+  const currentLi = anchorEl?.closest('li');
+
   const htmlData = clipboardData.getData('text/html');
   if (htmlData) {
     e.preventDefault();
@@ -3927,12 +3924,6 @@ editorCanvas.addEventListener('paste', async (e) => {
     const tempContainer = document.createElement('div');
     tempContainer.innerHTML = cleanHtml;
     const pastedLists = Array.from(tempContainer.querySelectorAll('ul.custom-list'));
-
-    const sel = window.getSelection();
-    const anchorEl = sel && sel.rangeCount > 0
-      ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
-      : null;
-    const currentLi = anchorEl?.closest('li');
 
     if (currentLi && currentLi.closest('ul.custom-list') && pastedLists.length > 0) {
       const targetContentBox = currentLi.querySelector('.list-item-content');
@@ -3986,6 +3977,26 @@ editorCanvas.addEventListener('paste', async (e) => {
       }
     }
 
+    if (currentLi && currentLi.closest('ul.custom-list') && pastedLists.length === 0) {
+      const targetContentBox = currentLi.querySelector('.list-item-content');
+      const singleLineHtml = normalizeSoftWrappedTextInHtml(cleanHtml);
+      if (targetContentBox && singleLineHtml) {
+        if (getListItemTextWithoutBullet(currentLi) === '') {
+          targetContentBox.innerHTML = singleLineHtml;
+        } else {
+          const range = sel.getRangeAt(0);
+          const frag = range.createContextualFragment(singleLineHtml);
+          range.deleteContents();
+          range.insertNode(frag);
+        }
+        rebindDynamicElements();
+        focusEndOfListItem(currentLi);
+        recordPostActionState();
+        scheduleAutoSave();
+        return;
+      }
+    }
+
     if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
       const range = sel.getRangeAt(0);
       if (!sel.isCollapsed) range.deleteContents();
@@ -4022,6 +4033,33 @@ editorCanvas.addEventListener('paste', async (e) => {
       pAfter.innerHTML = '<br>';
       parsedTable.after(pAfter);
       rebindDynamicElements();
+      recordPostActionState();
+      scheduleAutoSave();
+      return;
+    }
+
+    if (currentLi && currentLi.closest('ul.custom-list')) {
+      e.preventDefault();
+      pushUndoState();
+      const targetContentBox = currentLi.querySelector('.list-item-content');
+      const cleanedPlain = plainText
+        .replace(/\r\n/g, '\n')
+        .replace(/\n+/g, ' ')
+        .replace(/\u00A0/g, ' ')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+
+      if (targetContentBox) {
+        if (getListItemTextWithoutBullet(currentLi) === '') {
+          targetContentBox.textContent = cleanedPlain || '\u200B';
+        } else {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          range.insertNode(document.createTextNode(cleanedPlain));
+        }
+      }
+      rebindDynamicElements();
+      focusEndOfListItem(currentLi);
       recordPostActionState();
       scheduleAutoSave();
     }
