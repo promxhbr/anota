@@ -427,7 +427,7 @@ select.tool-select {
 }
 
 /* Aba flutuante do Índice colada na borda direita do menu lateral */
-.floating-index-toggle-btn {
+#floating-index-toggle-btn {
   position: fixed;
   top: 72px;
   left: 400px; /* acompanha a largura da #sidebar */
@@ -448,14 +448,14 @@ select.tool-select {
   transition: left 0.2s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
-.floating-index-toggle-btn svg {
+#floating-index-toggle-btn svg {
   width: 18px;
   height: 18px;
   stroke: var(--primary);
   color: var(--primary);
 }
 
-.floating-index-toggle-btn:hover {
+#floating-index-toggle-btn:hover {
   background: var(--primary-soft);
   color: var(--primary);
 }
