@@ -311,7 +311,7 @@ select.tool-select {
   border-radius: 9px;
   box-shadow: var(--shadow-md);
   padding: 10px;
-  z-index: 1400;
+  z-index: 1600;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -792,7 +792,8 @@ select.tool-select {
   color: #3c4043;
   border-left: 2px solid #d0d7de;
 }
-/* Subpágina Nível 2 (novo subnível) */
+
+/* Subpágina Nível 2 */
 .subpage-item-lvl2 {
   margin-left: 36px;
   font-size: 12.5px;
@@ -1099,9 +1100,40 @@ select.tool-select {
   padding-bottom: 240px;
 }
 
+/* Uniformidade de entrelinhas em todo o conteúdo editável e textos colados */
 #editor-canvas p,
-#editor-canvas div:not(.callout-box):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer):not(.callout-content) {
+#editor-canvas div:not(.callout-box):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer),
+#editor-canvas span:not(.callout-badge-title):not(.list-bullet-marker),
+#editor-canvas font,
+#editor-canvas b,
+#editor-canvas strong,
+#editor-canvas i,
+#editor-canvas em,
+#editor-canvas u,
+#editor-canvas a,
+#editor-canvas li,
+#editor-canvas .list-item-content,
+#editor-canvas .callout-content,
+#editor-canvas td,
+#editor-canvas th {
+  line-height: inherit;
+}
+
+/* Espaçamento consistente apenas entre blocos de nível superior no editor */
+#editor-canvas > p,
+#editor-canvas > div:not(.callout-box):not(.resizable-img-wrapper) {
+  margin-top: 0;
   margin-bottom: 8px;
+}
+
+/* Evita fundo branco residual vindo de conteúdos colados de fontes externas */
+#editor-canvas [style*="background-color: rgb(255, 255, 255)"],
+#editor-canvas [style*="background-color:#ffffff"],
+#editor-canvas [style*="background-color: #ffffff"],
+#editor-canvas [style*="background: rgb(255, 255, 255)"],
+#editor-canvas [style*="background:#ffffff"],
+#editor-canvas [style*="background: #ffffff"] {
+  background-color: transparent !important;
 }
 
 /* Âncoras e Links Internos */
@@ -1251,9 +1283,9 @@ ul.custom-list {
 
 ul.custom-list li {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   margin-bottom: 5px;
-  line-height: 1.35;
+  line-height: inherit;
 }
 
 .list-bullet-marker {
@@ -1267,7 +1299,7 @@ ul.custom-list li {
   border-radius: 4px;
   padding: 0 2px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: inherit;
 }
 
 .list-item-content {
@@ -1546,13 +1578,4 @@ ul.custom-list li {
   #editor-container {
     padding: 24px 20px;
   }
-}
-ul.custom-list li {
-  display: flex;
-  align-items: baseline;
-}
-
-.list-item-content {
-  flex: 1;
-  min-width: 0;
 }
