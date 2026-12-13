@@ -897,7 +897,6 @@ function syncFloatingIndexButtonPosition() {
 
 document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
   document.getElementById('sidebar').classList.toggle('collapsed');
-  syncFloatingIndexButtonPosition();
 });
 
 window.addEventListener('resize', syncFloatingIndexButtonPosition);
