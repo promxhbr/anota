@@ -513,7 +513,7 @@
     </div>
   </div>
 
-  <!-- MINI MENU FLUTUANTE DE TEXTO (ÍCONES MINIMALISTAS) -->
+<!-- MINI MENU FLUTUANTE DE TEXTO (ÍCONES MINIMALISTAS) -->
   <div id="floating-text-menu" class="floating-menu" style="display:none;">
     <span class="drag-handle" id="floating-text-drag" title="Arrastar menu">⠿</span>
     <button class="ft-btn" data-cmd="bold" title="Negrito"><b>B</b></button>
@@ -539,11 +539,45 @@
       </svg>
     </button>
 
+    <!-- Botão Único de Alinhamento -->
+    <button type="button" class="ft-btn" id="ft-align-menu-btn" title="Alinhamento do Texto">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="21" y1="6" x2="3" y2="6"/>
+        <line x1="15" y1="12" x2="3" y2="12"/>
+        <line x1="17" y1="18" x2="3" y2="18"/>
+      </svg>
+      <span class="caret-down">▾</span>
+    </button>
+
+    <!-- Botão de Espaçamento -->
+    <button type="button" class="ft-btn" id="ft-spacing-btn" title="Espaçamento entre Linhas e Parágrafos">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 6H11"/><path d="M21 12H11"/><path d="M21 18H11"/>
+        <path d="M5 5v14"/><path d="m2 8 3-3 3 3"/><path d="m2 16 3 3 3-3"/>
+      </svg>
+    </button>
+
     <button class="ft-btn" id="ft-anchor-btn" title="Criar Âncora">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><line x1="12" y1="22" x2="12" y2="8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/></svg>
     </button>
     <button class="ft-btn" id="ft-link-btn" title="Inserir Link">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    </button>
+  </div>
+
+  <!-- POPOVER DE ALINHAMENTO DO MENU FLUTUANTE -->
+  <div id="ft-align-popover" class="custom-popover ft-align-popover" style="display:none;">
+    <button type="button" class="ft-align-choice" data-align="left" title="Alinhar à Esquerda">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
+    </button>
+    <button type="button" class="ft-align-choice" data-align="center" title="Centralizar">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"/><line x1="17" y1="12" x2="7" y2="12"/><line x1="19" y1="18" x2="5" y2="18"/></svg>
+    </button>
+    <button type="button" class="ft-align-choice" data-align="right" title="Alinhar à Direita">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="12" x2="9" y2="12"/><line x1="21" y1="18" x2="7" y2="18"/></svg>
+    </button>
+    <button type="button" class="ft-align-choice" data-align="justify" title="Justificar">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="12" x2="3" y2="12"/><line x1="21" y1="18" x2="3" y2="18"/></svg>
     </button>
   </div>
 
