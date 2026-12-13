@@ -3057,18 +3057,30 @@ function executeShortcutAction(action) {
   }
 }
 
-function isCaretAtEndOfCallout(calloutContainer, range) {
+function isCaretOnLastLineOfCallout(calloutContainer, range) {
   if (!calloutContainer || !range || !range.collapsed) return false;
-  const testRange = range.cloneRange();
-  testRange.selectNodeContents(calloutContainer);
-  testRange.setStart(range.endContainer, range.endOffset);
 
-  const remainingText = testRange.toString().replace(/[\u200B\s\n\r]/g, '');
-  if (remainingText.length > 0) return false;
+  const afterRange = range.cloneRange();
+  afterRange.selectNodeContents(calloutContainer);
+  afterRange.setStart(range.endContainer, range.endOffset);
 
-  const frag = testRange.cloneContents();
-  const hasVisibleMedia = frag.querySelector('img, table');
-  return !hasVisibleMedia;
+  const remainingText = afterRange.toString().replace(/[\u200B-\u200D\uFEFF\s\n\r]/g, '');
+  if (remainingText.length === 0) return true;
+
+  const caretRects = range.getClientRects();
+  const caretRect = caretRects.length ? caretRects[caretRects.length - 1] : range.getBoundingClientRect();
+
+  const endRange = document.createRange();
+  endRange.selectNodeContents(calloutContainer);
+  endRange.collapse(false);
+  const endRects = endRange.getClientRects();
+  const endRect = endRects.length ? endRects[endRects.length - 1] : endRange.getBoundingClientRect();
+
+  if (caretRect.bottom > 0 && endRect.bottom > 0) {
+    return Math.abs(endRect.bottom - caretRect.bottom) < 6;
+  }
+
+  return false;
 }
 
 editorCanvas.addEventListener('keydown', (e) => {
@@ -3083,58 +3095,44 @@ editorCanvas.addEventListener('keydown', (e) => {
       return;
     }
   }
-// Separar marcadores colados / inserir parágrafo abaixo ao pressionar Seta para Baixo na última linha
+
+  // Seta para baixo na última linha do marcador: cria parágrafo em branco logo após o marcador (separando marcadores colados)
   if (e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    const selectedCallout = editorCanvas.querySelector('.callout-box.selected');
     const sel = window.getSelection();
-    if (sel && sel.rangeCount && sel.isCollapsed) {
-      const range = sel.getRangeAt(0);
-      const node = range.startContainer;
-      const startEl = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    const anchorEl = sel && sel.rangeCount > 0
+      ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
+      : null;
+    const activeCallout = anchorEl?.closest('.callout-box') || selectedCallout;
 
-      const calloutBox = startEl?.closest('.callout-box');
-      if (calloutBox) {
-        const container = startEl.closest('.callout-content') || calloutBox;
+    if (activeCallout && editorCanvas.contains(activeCallout)) {
+      const contentContainer = activeCallout.querySelector('.callout-content') || activeCallout;
+      const shouldInsertBreak =
+        !sel ||
+        !sel.rangeCount ||
+        !contentContainer.contains(sel.anchorNode) ||
+        isCaretOnLastLineOfCallout(contentContainer, sel.getRangeAt(0));
 
-        // 1. Verifica se existe texto ou quebra de linha DEPOIS do cursor dentro do marcador
-        const afterRange = document.createRange();
-        afterRange.selectNodeContents(container);
-        afterRange.setStart(range.endContainer, range.endOffset);
-        const textAfter = afterRange.toString().replace(/[\u200B-\u200D\uFEFF]/g, '');
+      if (shouldInsertBreak) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        pushUndoState();
 
-        // 2. Verifica também pela coordenada Y (para linhas quebradas automaticamente pelo tamanho da caixa)
-        const clientRects = range.getClientRects();
-        const caretRect = clientRects.length ? clientRects[clientRects.length - 1] : range.getBoundingClientRect();
+        const newLine = document.createElement('p');
+        newLine.innerHTML = '<br>';
+        activeCallout.insertAdjacentElement('afterend', newLine);
 
-        const endRange = document.createRange();
-        endRange.selectNodeContents(container);
-        endRange.collapse(false);
-        const endRects = endRange.getClientRects();
-        const endRect = endRects.length ? endRects[endRects.length - 1] : endRange.getBoundingClientRect();
+        clearCalloutSelections();
 
-        const isAtEndOfText = textAfter.length === 0;
-        const isAtSameBottomLine = (caretRect.bottom > 0 && endRect.bottom > 0)
-          ? Math.abs(endRect.bottom - caretRect.bottom) < 6
-          : false;
+        const outRange = document.createRange();
+        outRange.setStart(newLine, 0);
+        outRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(outRange);
 
-        if (isAtEndOfText || isAtSameBottomLine) {
-          e.preventDefault();
-          e.stopPropagation();
-
-          // Insere um novo parágrafo editável logo abaixo do marcador atual (separando-o do próximo)
-          const newBlock = document.createElement('p');
-          newBlock.innerHTML = '<br>';
-          calloutBox.insertAdjacentElement('afterend', newBlock);
-
-          // Posiciona o cursor dentro do novo parágrafo
-          const newRange = document.createRange();
-          newRange.setStart(newBlock, 0);
-          newRange.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(newRange);
-
-          editorCanvas.dispatchEvent(new Event('input', { bubbles: true }));
-          return;
-        }
+        recordPostActionState();
+        scheduleAutoSave();
+        return;
       }
     }
   }
@@ -3202,35 +3200,6 @@ editorCanvas.addEventListener('keydown', (e) => {
         scheduleAutoSave();
         return;
       }
-    }
-  }
-
-  // Seta para baixo no final da última linha do marcador: cria linha em branco fora e sai dele
-  if (e.key === 'ArrowDown' && activeCallout && sel && sel.rangeCount > 0 && sel.isCollapsed) {
-    const contentContainer = activeCallout.querySelector('.callout-content') || activeCallout;
-    if (isCaretAtEndOfCallout(contentContainer, sel.getRangeAt(0))) {
-      e.preventDefault();
-      e.stopPropagation();
-      pushUndoState();
-
-      let nextEl = activeCallout.nextElementSibling;
-      if (!nextEl || nextEl.tagName !== 'P' || nextEl.textContent.trim() !== '') {
-        const newLine = document.createElement('p');
-        newLine.innerHTML = '<br>';
-        activeCallout.after(newLine);
-        nextEl = newLine;
-      }
-
-      clearCalloutSelections();
-      const outRange = document.createRange();
-      outRange.setStart(nextEl, 0);
-      outRange.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(outRange);
-
-      recordPostActionState();
-      scheduleAutoSave();
-      return;
     }
   }
 
