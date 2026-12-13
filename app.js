@@ -1149,8 +1149,14 @@ function applyLineSpacingPx(pxVal) {
   pushUndoState();
   targets.forEach(blk => {
     const compSize = parseFloat(window.getComputedStyle(blk).fontSize) || 15;
-    blk.style.lineHeight = (compSize + val) + 'px';
+    const targetLH = (compSize + val) + 'px';
+    blk.style.lineHeight = targetLH;
     blk.dataset.lineSpacing = val;
+    blk.querySelectorAll('span, b, strong, i, em, u, a').forEach(inlineEl => {
+      if (!inlineEl.classList.contains('list-bullet-marker')) {
+        inlineEl.style.lineHeight = targetLH;
+      }
+    });
   });
   recordPostActionState();
   scheduleAutoSave();
@@ -1528,6 +1534,7 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
   afterP.innerHTML = '<br>';
   box.after(afterP);
   setupCalloutInteractions(box);
+  normalizeAllBlocksLineHeight();
   recordPostActionState();
   scheduleAutoSave();
 }
@@ -2101,6 +2108,7 @@ function handleEnterInsideList(e, li) {
 
   li.after(newLi);
   focusStartOfListItem(newLi);
+  normalizeAllBlocksLineHeight();
 
   recordPostActionState();
   scheduleAutoSave();
@@ -2569,11 +2577,20 @@ function normalizeBlockVerticalSpacing(block, newSizePx) {
       ...innerSpansWithFont.map(s => parseInt(s.style.fontSize, 10) || newSizePx)
     );
     block.style.fontSize = maxFontInBlock + 'px';
-    if (!block.dataset.lineSpacing) block.style.lineHeight = '1.35';
   } else {
     block.style.fontSize = newSizePx + 'px';
-    if (!block.dataset.lineSpacing) block.style.lineHeight = '1.35';
   }
+
+  const targetLH = block.dataset.lineSpacing !== undefined
+    ? (parseFloat(block.style.fontSize) + parseFloat(block.dataset.lineSpacing)) + 'px'
+    : '1.35';
+  block.style.lineHeight = targetLH;
+
+  block.querySelectorAll('span, b, strong, i, em, u, a').forEach(inlineEl => {
+    if (!inlineEl.classList.contains('list-bullet-marker')) {
+      inlineEl.style.lineHeight = targetLH;
+    }
+  });
 }
 
 function applyFontSizeChange(newSizePx) {
@@ -3740,7 +3757,25 @@ function normalizeExternalListsInDoc(doc) {
   normalizeVisualPseudoListsInDoc(doc);
 }
 
-function sanitizePastedHtml(rawHtml) {
+function isWhiteOrTransparentColor(val) {
+  if (!val) return true;
+  const v = val.toLowerCase().replace(/\s+/g, '');
+  if (v === 'transparent' || v === 'white' || v === '#fff' || v === '#ffffff' || v === 'inherit' || v === 'initial') {
+    return true;
+  }
+  const rgbMatch = v.match(/^rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+))?\)$/);
+  if (rgbMatch) {
+    const r = parseInt(rgbMatch[1], 10);
+    const g = parseInt(rgbMatch[2], 10);
+    const b = parseInt(rgbMatch[3], 10);
+    const a = rgbMatch[4] !== undefined ? parseFloat(rgbMatch[4]) : 1;
+    if (a === 0) return true;
+    if (r >= 245 && g >= 245 && b >= 245) return true;
+  }
+  return false;
+}
+
+function sanitizePastedHtml(rawHtml, isInsideCallout = false) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, 'text/html');
 
@@ -3788,7 +3823,7 @@ function sanitizePastedHtml(rawHtml) {
       if (rowSpan && parseInt(rowSpan, 10) > 1) cell.setAttribute('rowspan', rowSpan);
 
       cell.style.width = '140px';
-      if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
+      if (bg && !isWhiteOrTransparentColor(bg)) {
         cell.style.backgroundColor = bg;
       }
       if (align) {
@@ -3807,15 +3842,34 @@ function sanitizePastedHtml(rawHtml) {
     el.removeAttribute('face');
     el.removeAttribute('id');
     el.removeAttribute('name');
+    el.removeAttribute('bgcolor');
     if (el.className && typeof el.className === 'string' && el.className.includes('Mso')) {
       el.removeAttribute('class');
     }
     if (el.style) {
       el.style.removeProperty('font-family');
+      el.style.removeProperty('line-height');
+      el.style.removeProperty('margin');
+      el.style.removeProperty('margin-top');
+      el.style.removeProperty('margin-bottom');
+      el.style.removeProperty('padding');
+      el.style.removeProperty('padding-top');
+      el.style.removeProperty('padding-bottom');
+      el.style.removeProperty('height');
+      el.style.removeProperty('min-height');
+      el.style.removeProperty('vertical-align');
+      el.style.removeProperty('letter-spacing');
+      el.style.removeProperty('word-spacing');
       el.style.removeProperty('mso-fareast-font-family');
       el.style.removeProperty('mso-bidi-font-family');
       el.style.removeProperty('mso-ascii-font-family');
       el.style.removeProperty('mso-hansi-font-family');
+
+      const bg = el.style.backgroundColor;
+      if (isInsideCallout || isWhiteOrTransparentColor(bg)) {
+        el.style.removeProperty('background');
+        el.style.removeProperty('background-color');
+      }
     }
     if (el.getAttribute('style') === '') {
       el.removeAttribute('style');
@@ -3914,12 +3968,13 @@ editorCanvas.addEventListener('paste', async (e) => {
     ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
     : null;
   const currentLi = anchorEl?.closest('li');
+  const isInsideCallout = Boolean(anchorEl?.closest('.callout-box'));
 
   const htmlData = clipboardData.getData('text/html');
   if (htmlData) {
     e.preventDefault();
     pushUndoState();
-    const cleanHtml = sanitizePastedHtml(htmlData);
+    const cleanHtml = sanitizePastedHtml(htmlData, isInsideCallout);
 
     const tempContainer = document.createElement('div');
     tempContainer.innerHTML = cleanHtml;
@@ -4441,6 +4496,11 @@ document.getElementById('callout-delete-btn')?.addEventListener('click', (e) => 
 /* ==========================================================================
    MINI MENUS FLUTUANTES ARRASTÁVEIS, REBIND DE MARCADORES E AUTO-SAVE
    ========================================================================== */
+function hideFloatingTextMenu() {
+  const menu = document.getElementById('floating-text-menu');
+  if (menu) menu.style.display = 'none';
+}
+
 function updateFloatingTextMenu() {
   const menu = document.getElementById('floating-text-menu');
   const sel = window.getSelection();
@@ -4460,6 +4520,16 @@ function updateFloatingTextMenu() {
     menu.style.display = 'none';
   }
 }
+
+// Oculta o menu flutuante de texto ao clicar em qualquer botão de outro menu/barra
+document.addEventListener('mousedown', (e) => {
+  const clickedBtn = e.target.closest('button, select, label.ft-color-icon-label, .table-grid-cell, .list-bullet-marker');
+  if (!clickedBtn) return;
+
+  if (!e.target.closest('#floating-text-menu') && !e.target.closest('#color-palette-popover')) {
+    hideFloatingTextMenu();
+  }
+}, true);
 
 function makeMenuDraggable(menuEl, handleEl) {
   if (!menuEl || !handleEl) return;
@@ -4526,12 +4596,33 @@ function migrateLegacyListItems() {
   });
 }
 
+function normalizeAllBlocksLineHeight() {
+  const blocks = editorCanvas.querySelectorAll('p, div:not(.callout-box):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer), li, blockquote');
+  blocks.forEach(blk => {
+    const customSpacing = blk.dataset.lineSpacing;
+    const baseFontSize = parseFloat(window.getComputedStyle(blk).fontSize) || 15;
+    const targetLineHeight = customSpacing !== undefined
+      ? (baseFontSize + parseFloat(customSpacing)) + 'px'
+      : '1.35';
+
+    blk.style.lineHeight = targetLineHeight;
+
+    blk.querySelectorAll('span, b, strong, i, em, u, a').forEach(inlineEl => {
+      if (inlineEl.classList.contains('list-bullet-marker')) return;
+      if (inlineEl.style.lineHeight && inlineEl.style.lineHeight !== targetLineHeight) {
+        inlineEl.style.lineHeight = targetLineHeight;
+      }
+    });
+  });
+}
+
 function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.editor-table').forEach(setupTableInteractions);
   editorCanvas.querySelectorAll('img').forEach(wrapExistingImgElement);
   editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
   editorCanvas.querySelectorAll('.callout-box').forEach(setupCalloutInteractions);
   migrateLegacyListItems();
+  normalizeAllBlocksLineHeight();
 }
 
 // Fecha popovers ao clicar fora
