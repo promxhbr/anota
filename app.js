@@ -3083,42 +3083,51 @@ editorCanvas.addEventListener('keydown', (e) => {
       return;
     }
   }
-   // Inserir linha editável abaixo do marcador (.callout-box) ao pressionar Seta para Baixo na última linha
+// Separar marcadores colados / inserir parágrafo abaixo ao pressionar Seta para Baixo na última linha
   if (e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
     const sel = window.getSelection();
     if (sel && sel.rangeCount && sel.isCollapsed) {
       const range = sel.getRangeAt(0);
-      const startEl = range.startContainer.nodeType === Node.TEXT_NODE
-        ? range.startContainer.parentElement
-        : range.startContainer;
+      const node = range.startContainer;
+      const startEl = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
 
-      const calloutContent = startEl?.closest('.callout-content');
-      const calloutBox = calloutContent?.closest('.callout-box');
+      const calloutBox = startEl?.closest('.callout-box');
+      if (calloutBox) {
+        const container = startEl.closest('.callout-content') || calloutBox;
 
-      if (calloutContent && calloutBox) {
-        const caretRect = range.getBoundingClientRect();
-        const contentRect = calloutContent.getBoundingClientRect();
+        // 1. Verifica se existe texto ou quebra de linha DEPOIS do cursor dentro do marcador
+        const afterRange = document.createRange();
+        afterRange.selectNodeContents(container);
+        afterRange.setStart(range.endContainer, range.endOffset);
+        const textAfter = afterRange.toString().replace(/[\u200B-\u200D\uFEFF]/g, '');
 
-        let effectiveBottom = caretRect.bottom;
-        if (effectiveBottom === 0) {
-          const tempRange = document.createRange();
-          tempRange.selectNodeContents(calloutContent);
-          tempRange.collapse(false);
-          effectiveBottom = tempRange.getBoundingClientRect().bottom;
-        }
+        // 2. Verifica também pela coordenada Y (para linhas quebradas automaticamente pelo tamanho da caixa)
+        const clientRects = range.getClientRects();
+        const caretRect = clientRects.length ? clientRects[clientRects.length - 1] : range.getBoundingClientRect();
 
-        const lineHeight = parseFloat(getComputedStyle(calloutContent).lineHeight) || 22;
-        const isAtLastLine = (contentRect.bottom - effectiveBottom) <= (lineHeight * 0.75);
+        const endRange = document.createRange();
+        endRange.selectNodeContents(container);
+        endRange.collapse(false);
+        const endRects = endRange.getClientRects();
+        const endRect = endRects.length ? endRects[endRects.length - 1] : endRange.getBoundingClientRect();
 
-        if (isAtLastLine) {
+        const isAtEndOfText = textAfter.length === 0;
+        const isAtSameBottomLine = (caretRect.bottom > 0 && endRect.bottom > 0)
+          ? Math.abs(endRect.bottom - caretRect.bottom) < 6
+          : false;
+
+        if (isAtEndOfText || isAtSameBottomLine) {
           e.preventDefault();
+          e.stopPropagation();
 
-          const newLine = document.createElement('div');
-          newLine.innerHTML = '<br>';
-          calloutBox.insertAdjacentElement('afterend', newLine);
+          // Insere um novo parágrafo editável logo abaixo do marcador atual (separando-o do próximo)
+          const newBlock = document.createElement('p');
+          newBlock.innerHTML = '<br>';
+          calloutBox.insertAdjacentElement('afterend', newBlock);
 
+          // Posiciona o cursor dentro do novo parágrafo
           const newRange = document.createRange();
-          newRange.setStart(newLine, 0);
+          newRange.setStart(newBlock, 0);
           newRange.collapse(true);
           sel.removeAllRanges();
           sel.addRange(newRange);
