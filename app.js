@@ -22,9 +22,15 @@ let modalState = null;
 let editingStyleId = null;
 let editingCalloutId = null;
 
-// Paletas de 6 cores persistentes no Supabase (user_presets)
-const DEFAULT_TEXT_COLORS = ['#1c1b1f', '#d32f2f', '#1976d2', '#2e7d32', '#ed6c02', '#7b1fa2'];
-const DEFAULT_HIGHLIGHT_COLORS = ['#fef08a', '#bbf7d0', '#bfdbfe', '#fecdd3', '#e9d5ff', '#fed7aa'];
+// Paletas de 12 cores persistentes no Supabase (user_presets)
+const DEFAULT_TEXT_COLORS = [
+  '#1c1b1f', '#5f6368', '#d32f2f', '#c2185b', '#7b1fa2', '#512da8',
+  '#1976d2', '#0288d1', '#00796b', '#2e7d32', '#ed6c02', '#6d4c41'
+];
+const DEFAULT_HIGHLIGHT_COLORS = [
+  '#fef08a', '#fde047', '#bbf7d0', '#a7f3d0', '#bfdbfe', '#bae6fd',
+  '#ddd6fe', '#e9d5ff', '#fbcfe8', '#fecdd3', '#fed7aa', '#e2e8f0'
+];
 let textColorPalette = [...DEFAULT_TEXT_COLORS];
 let highlightColorPalette = [...DEFAULT_HIGHLIGHT_COLORS];
 let textPaletteRowId = null;
@@ -180,14 +186,16 @@ async function loadAllFromSupabase() {
 
   const txtPalRow = allPresets.find(p => p.name === '__SYS_TEXT_PALETTE__');
   if (txtPalRow && Array.isArray(txtPalRow.style_json?.colors)) {
-    textColorPalette = txtPalRow.style_json.colors;
+    const saved = txtPalRow.style_json.colors;
+    textColorPalette = saved.length >= 12 ? saved.slice(0, 12) : [...saved, ...DEFAULT_TEXT_COLORS.slice(saved.length)];
     textPaletteRowId = txtPalRow.id;
     activeListColor = textColorPalette[0] || '#1976d2';
   }
 
   const hlPalRow = allPresets.find(p => p.name === '__SYS_HIGHLIGHT_PALETTE__');
   if (hlPalRow && Array.isArray(hlPalRow.style_json?.colors)) {
-    highlightColorPalette = hlPalRow.style_json.colors;
+    const saved = hlPalRow.style_json.colors;
+    highlightColorPalette = saved.length >= 12 ? saved.slice(0, 12) : [...saved, ...DEFAULT_HIGHLIGHT_COLORS.slice(saved.length)];
     highlightPaletteRowId = hlPalRow.id;
   }
 
@@ -870,37 +878,12 @@ document.getElementById('add-page-btn')?.addEventListener('click', async () => {
   }
 });
 
-function syncFloatingIndexButtonPosition() {
-  const indexBtn = document.getElementById('floating-index-toggle-btn');
-  const sidebar = document.getElementById('sidebar');
-  if (!indexBtn || !sidebar) return;
-
-  const isCollapsed = sidebar.classList.contains('collapsed');
-  document.body.classList.toggle('sidebar-collapsed', isCollapsed);
-  indexBtn.style.left = isCollapsed ? '0px' : sidebar.offsetWidth + 'px';
-
-  if (!indexBtn.dataset.iconNormalized) {
-    indexBtn.innerHTML = `
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="9" y1="6" x2="20" y2="6"></line>
-        <line x1="9" y1="12" x2="20" y2="12"></line>
-        <line x1="9" y1="18" x2="20" y2="18"></line>
-        <circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none"></circle>
-        <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
-        <circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none"></circle>
-      </svg>
-    `;
-    indexBtn.title = 'Índice da Página';
-    indexBtn.dataset.iconNormalized = 'true';
-  }
-}
-
 document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
   document.getElementById('sidebar').classList.toggle('collapsed');
 });
 
 /* ==========================================================================
-   PALETA DE 6 CORES (TEXTO, MARCA-TEXTO E SINCRONIZAÇÃO COM LISTA)
+   PALETA DE 12 CORES (TEXTO, MARCA-TEXTO E SINCRONIZAÇÃO COM LISTA)
    ========================================================================== */
 const colorPalettePopover = document.getElementById('color-palette-popover');
 const palettePopoverTitle = document.getElementById('palette-popover-title');
@@ -918,8 +901,24 @@ function positionPopoverBelow(popoverEl, anchorBtn) {
   closeAllPopovers();
   const rect = anchorBtn.getBoundingClientRect();
   popoverEl.style.display = 'flex';
-  popoverEl.style.top = (rect.bottom + 6) + 'px';
-  popoverEl.style.left = Math.min(window.innerWidth - 270, Math.max(10, rect.left)) + 'px';
+
+  const popW = popoverEl.offsetWidth || 230;
+  const popH = popoverEl.offsetHeight || 160;
+  const margin = 10;
+
+  let topPos = rect.bottom + 6;
+  if (topPos + popH > window.innerHeight - margin) {
+    topPos = Math.max(52, rect.top - popH - 6);
+  }
+
+  let leftPos = rect.left;
+  if (leftPos + popW > window.innerWidth - margin) {
+    leftPos = window.innerWidth - popW - margin;
+  }
+  leftPos = Math.max(margin, leftPos);
+
+  popoverEl.style.top = topPos + 'px';
+  popoverEl.style.left = leftPos + 'px';
 }
 
 function positionPopoverNearSelection(popoverEl) {
@@ -937,8 +936,23 @@ function positionPopoverNearSelection(popoverEl) {
     if (anchorBtn) return positionPopoverBelow(popoverEl, anchorBtn);
   }
   popoverEl.style.display = 'flex';
-  popoverEl.style.top = Math.min(window.innerHeight - 160, Math.max(52, rect.bottom + 8)) + 'px';
-  popoverEl.style.left = Math.min(window.innerWidth - 270, Math.max(12, rect.left)) + 'px';
+  const popW = popoverEl.offsetWidth || 230;
+  const popH = popoverEl.offsetHeight || 160;
+  const margin = 12;
+
+  let topPos = rect.bottom + 8;
+  if (topPos + popH > window.innerHeight - margin) {
+    topPos = Math.max(52, rect.top - popH - 8);
+  }
+
+  let leftPos = rect.left;
+  if (leftPos + popW > window.innerWidth - margin) {
+    leftPos = window.innerWidth - popW - margin;
+  }
+  leftPos = Math.max(margin, leftPos);
+
+  popoverEl.style.top = topPos + 'px';
+  popoverEl.style.left = leftPos + 'px';
 }
 
 function openColorPalettePopover(type, anchorBtn = null) {
@@ -1369,6 +1383,39 @@ document.getElementById('spacing-menu-btn')?.addEventListener('mousedown', (e) =
 });
 
 document.getElementById('spacing-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  positionPopoverBelow(spacingPopover, e.currentTarget);
+});
+
+const ftAlignPopover = document.getElementById('ft-align-popover');
+
+document.getElementById('ft-align-menu-btn')?.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  saveCurrentSelection();
+});
+
+document.getElementById('ft-align-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  positionPopoverBelow(ftAlignPopover, e.currentTarget);
+});
+
+document.querySelectorAll('.ft-align-choice').forEach(btn => {
+  btn.addEventListener('mousedown', (e) => e.preventDefault());
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const align = btn.getAttribute('data-align');
+    restoreSavedSelection();
+    applyAlignment(align);
+    if (ftAlignPopover) ftAlignPopover.style.display = 'none';
+  });
+});
+
+document.getElementById('ft-spacing-btn')?.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  saveCurrentSelection();
+});
+
+document.getElementById('ft-spacing-btn')?.addEventListener('click', (e) => {
   e.stopPropagation();
   positionPopoverBelow(spacingPopover, e.currentTarget);
 });
@@ -4968,11 +5015,33 @@ function updateFloatingTextMenu() {
       ? editorCanvas.querySelector('.ctrl-multi-selected').getBoundingClientRect()
       : sel.getRangeAt(0).getBoundingClientRect();
 
-    if (menu.style.display !== 'flex') {
-      menu.style.top = Math.max(52, rect.top - 46) + 'px';
-      menu.style.left = Math.max(16, rect.left) + 'px';
-    }
+    const wasHidden = menu.style.display !== 'flex';
     menu.style.display = 'flex';
+
+    const menuW = menu.offsetWidth || 380;
+    const menuH = menu.offsetHeight || 38;
+    const margin = 12;
+
+    if (wasHidden) {
+      let leftPos = rect.left;
+      if (leftPos + menuW > window.innerWidth - margin) {
+        leftPos = window.innerWidth - menuW - margin;
+      }
+      leftPos = Math.max(margin, leftPos);
+
+      let topPos = rect.top - menuH - 8;
+      if (topPos < 52) {
+        topPos = Math.min(window.innerHeight - menuH - margin, rect.bottom + 8);
+      }
+
+      menu.style.left = leftPos + 'px';
+      menu.style.top = topPos + 'px';
+    } else {
+      const curLeft = parseFloat(menu.style.left) || margin;
+      const curTop = parseFloat(menu.style.top) || 56;
+      menu.style.left = Math.max(margin, Math.min(window.innerWidth - menuW - margin, curLeft)) + 'px';
+      menu.style.top = Math.max(52, Math.min(window.innerHeight - menuH - margin, curTop)) + 'px';
+    }
   } else if (!document.activeElement.closest('#floating-text-menu')) {
     menu.style.display = 'none';
   }
@@ -4983,7 +5052,10 @@ document.addEventListener('mousedown', (e) => {
   const clickedBtn = e.target.closest('button, select, label.ft-color-icon-label, .table-grid-cell, .list-bullet-marker');
   if (!clickedBtn) return;
 
-  if (!e.target.closest('#floating-text-menu') && !e.target.closest('#color-palette-popover')) {
+  if (!e.target.closest('#floating-text-menu') &&
+      !e.target.closest('#color-palette-popover') &&
+      !e.target.closest('#ft-align-popover') &&
+      !e.target.closest('#spacing-popover')) {
     hideFloatingTextMenu();
   }
 }, true);
@@ -5090,6 +5162,8 @@ document.addEventListener('click', (e) => {
       !e.target.closest('#callouts-menu-btn') &&
       !e.target.closest('#list-menu-btn') &&
       !e.target.closest('#spacing-menu-btn') &&
+      !e.target.closest('#ft-spacing-btn') &&
+      !e.target.closest('#ft-align-menu-btn') &&
       !e.target.closest('#insert-table-btn') &&
       !e.target.closest('#index-menu-btn') &&
       !e.target.closest('#floating-index-toggle-btn') &&
