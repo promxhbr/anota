@@ -557,10 +557,11 @@ select.tool-select {
 }
 
 .palette-swatches-grid {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(6, 26px);
   gap: 7px;
   padding: 2px 0;
+  justify-content: center;
 }
 
 .palette-color-btn {
@@ -603,6 +604,28 @@ select.tool-select {
   font-size: 11px;
   color: var(--primary);
   text-align: center;
+}
+
+.ft-align-popover {
+  flex-direction: row !important;
+  min-width: auto !important;
+  padding: 5px 6px !important;
+  gap: 4px !important;
+  z-index: 1750;
+}
+
+.ft-align-choice {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+}
+
+.ft-align-choice:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 /* Grid de Símbolos de Lista */
