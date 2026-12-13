@@ -159,9 +159,10 @@ button.active {
   align-items: center;
   padding: 0 10px;
   gap: 5px;
-  z-index: 100;
+  z-index: 1600;
   flex-shrink: 0;
   overflow: hidden;
+  position: relative;
 }
 
 .toolbar-group {
@@ -311,7 +312,7 @@ select.tool-select {
   border-radius: 9px;
   box-shadow: var(--shadow-md);
   padding: 10px;
-  z-index: 1600;
+  z-index: 1700;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -793,7 +794,7 @@ select.tool-select {
   border-left: 2px solid #d0d7de;
 }
 
-/* Subpágina Nível 2 */
+/* Subpágina Nível 2 (novo subnível) */
 .subpage-item-lvl2 {
   margin-left: 36px;
   font-size: 12.5px;
@@ -1095,45 +1096,27 @@ select.tool-select {
   outline: none;
   font-family: Aptos, 'Segoe UI', Inter, sans-serif;
   font-size: 15px;
-  line-height: 1.35;
+  line-height: 1.45;
   color: var(--text-main);
   padding-bottom: 240px;
 }
 
-/* Uniformidade de entrelinhas em todo o conteúdo editável e textos colados */
 #editor-canvas p,
-#editor-canvas div:not(.callout-box):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer),
-#editor-canvas span:not(.callout-badge-title):not(.list-bullet-marker),
+#editor-canvas div:not(.callout-box):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer):not(.callout-content) {
+  margin-top: 0;
+  margin-bottom: 8px;
+  line-height: inherit;
+}
+
+/* Impede que spans colados ou formatados alterem o espaçamento apenas da última linha */
+#editor-canvas span,
 #editor-canvas font,
 #editor-canvas b,
 #editor-canvas strong,
 #editor-canvas i,
 #editor-canvas em,
-#editor-canvas u,
-#editor-canvas a,
-#editor-canvas li,
-#editor-canvas .list-item-content,
-#editor-canvas .callout-content,
-#editor-canvas td,
-#editor-canvas th {
+#editor-canvas u {
   line-height: inherit;
-}
-
-/* Espaçamento consistente apenas entre blocos de nível superior no editor */
-#editor-canvas > p,
-#editor-canvas > div:not(.callout-box):not(.resizable-img-wrapper) {
-  margin-top: 0;
-  margin-bottom: 8px;
-}
-
-/* Evita fundo branco residual vindo de conteúdos colados de fontes externas */
-#editor-canvas [style*="background-color: rgb(255, 255, 255)"],
-#editor-canvas [style*="background-color:#ffffff"],
-#editor-canvas [style*="background-color: #ffffff"],
-#editor-canvas [style*="background: rgb(255, 255, 255)"],
-#editor-canvas [style*="background:#ffffff"],
-#editor-canvas [style*="background: #ffffff"] {
-  background-color: transparent !important;
 }
 
 /* Âncoras e Links Internos */
@@ -1283,7 +1266,7 @@ ul.custom-list {
 
 ul.custom-list li {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   margin-bottom: 5px;
   line-height: inherit;
 }
@@ -1459,6 +1442,10 @@ ul.custom-list li {
   align-items: center;
   gap: 4px;
   z-index: 1500;
+}
+
+.floating-menu.hidden {
+  display: none !important;
 }
 
 .floating-menu.bullet-popover {
