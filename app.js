@@ -3083,6 +3083,52 @@ editorCanvas.addEventListener('keydown', (e) => {
       return;
     }
   }
+   // Inserir linha editável abaixo do marcador (.callout-box) ao pressionar Seta para Baixo na última linha
+  if (e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount && sel.isCollapsed) {
+      const range = sel.getRangeAt(0);
+      const startEl = range.startContainer.nodeType === Node.TEXT_NODE
+        ? range.startContainer.parentElement
+        : range.startContainer;
+
+      const calloutContent = startEl?.closest('.callout-content');
+      const calloutBox = calloutContent?.closest('.callout-box');
+
+      if (calloutContent && calloutBox) {
+        const caretRect = range.getBoundingClientRect();
+        const contentRect = calloutContent.getBoundingClientRect();
+
+        let effectiveBottom = caretRect.bottom;
+        if (effectiveBottom === 0) {
+          const tempRange = document.createRange();
+          tempRange.selectNodeContents(calloutContent);
+          tempRange.collapse(false);
+          effectiveBottom = tempRange.getBoundingClientRect().bottom;
+        }
+
+        const lineHeight = parseFloat(getComputedStyle(calloutContent).lineHeight) || 22;
+        const isAtLastLine = (contentRect.bottom - effectiveBottom) <= (lineHeight * 0.75);
+
+        if (isAtLastLine) {
+          e.preventDefault();
+
+          const newLine = document.createElement('div');
+          newLine.innerHTML = '<br>';
+          calloutBox.insertAdjacentElement('afterend', newLine);
+
+          const newRange = document.createRange();
+          newRange.setStart(newLine, 0);
+          newRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(newRange);
+
+          editorCanvas.dispatchEvent(new Event('input', { bubbles: true }));
+          return;
+        }
+      }
+    }
+  }
 
   // TAB / SHIFT+TAB no marcador selecionado (clique no canto/borda)
   const selectedCallout = editorCanvas.querySelector('.callout-box.selected');
