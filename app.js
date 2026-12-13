@@ -1363,7 +1363,7 @@ document.getElementById('style-modal-save-btn')?.addEventListener('click', async
 });
 
 /* ==========================================================================
-   BOTÃO ÚNICO DE DESTAQUE
+   BOTÃO ÚNICO DE DESTAQUE (CALLOUTS)
    ========================================================================== */
 const calloutsPopover = document.getElementById('callouts-popover');
 const calloutsPopoverList = document.getElementById('callouts-popover-list');
@@ -1501,16 +1501,25 @@ document.getElementById('callout-modal-save-btn')?.addEventListener('click', asy
   renderCalloutsList();
 });
 
+function clearAllBackgroundsFromFragment(fragment) {
+  if (!fragment) return;
+  fragment.querySelectorAll('*').forEach(el => {
+    el.removeAttribute('bgcolor');
+    if (el.style) {
+      el.style.removeProperty('background');
+      el.style.removeProperty('background-color');
+    }
+    if (el.getAttribute('style') === '') {
+      el.removeAttribute('style');
+    }
+  });
+}
+
 function insertCustomCalloutBox(label, bgColor, showTitle) {
   pushUndoState();
   const sel = window.getSelection();
-  let selectedText = 'Texto destacado...';
-  if (sel && sel.rangeCount > 0 && !sel.isCollapsed && editorCanvas.contains(sel.anchorNode)) {
-    selectedText = sel.toString();
-    sel.deleteFromDocument();
-  }
-
   const darkerTone = darkenHexColor(bgColor, 45);
+
   const box = document.createElement('div');
   box.className = 'callout-box align-left';
   box.style.backgroundColor = bgColor;
@@ -1519,22 +1528,56 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
   if (showTitle && label) {
     const badge = document.createElement('span');
     badge.className = 'callout-badge-title';
+    badge.contentEditable = 'false';
     badge.style.color = darkerTone;
     badge.textContent = label;
     box.appendChild(badge);
   }
 
-  const p = document.createElement('p');
-  p.style.margin = '0';
-  p.textContent = selectedText;
-  box.appendChild(p);
+  const contentDiv = document.createElement('div');
+  contentDiv.className = 'callout-content';
+  contentDiv.style.margin = '0';
 
+  let hasSelection = false;
+  if (sel && sel.rangeCount > 0 && !sel.isCollapsed && editorCanvas.contains(sel.anchorNode)) {
+    const range = sel.getRangeAt(0);
+    const extracted = range.extractContents();
+    // Preserva negritos, itálicos, sublinhados, cores e tamanhos, removendo apenas fundos brancos
+    clearAllBackgroundsFromFragment(extracted);
+    if (extracted.textContent.trim().length > 0 || extracted.querySelector('img, ul, ol, table')) {
+      contentDiv.appendChild(extracted);
+      hasSelection = true;
+    }
+  }
+
+  if (!hasSelection) {
+    const p = document.createElement('p');
+    p.style.margin = '0';
+    p.textContent = 'Texto destacado...';
+    contentDiv.appendChild(p);
+  }
+
+  box.appendChild(contentDiv);
   insertNodeAtCursor(box);
-  const afterP = document.createElement('p');
-  afterP.innerHTML = '<br>';
-  box.after(afterP);
+
+  if (!box.nextElementSibling) {
+    const afterP = document.createElement('p');
+    afterP.innerHTML = '<br>';
+    box.after(afterP);
+  }
+
   setupCalloutInteractions(box);
   normalizeAllBlocksLineHeight();
+
+  // Posiciona o cursor ao final do texto dentro do marcador
+  if (sel) {
+    const newRange = document.createRange();
+    newRange.selectNodeContents(contentDiv);
+    newRange.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(newRange);
+  }
+
   recordPostActionState();
   scheduleAutoSave();
 }
@@ -1705,6 +1748,7 @@ function collectSelectedParagraphBlocks(sel) {
   candidates.forEach(el => {
     if (el === editorCanvas) return;
     if (el.classList.contains('callout-box') ||
+        el.classList.contains('callout-content') ||
         el.classList.contains('callout-handle') ||
         el.classList.contains('list-item-content') ||
         el.classList.contains('col-resizer') ||
@@ -2830,8 +2874,33 @@ document.querySelectorAll('[data-align]').forEach(btn => {
   });
 });
 
+function adjustCalloutIndent(calloutBox, deltaPx) {
+  if (!calloutBox) return;
+  const stepPx = 28;
+  const currentIndent = parseInt(calloutBox.dataset.indent || '0', 10) || 0;
+  const deltaSteps = deltaPx > 0 ? 1 : -1;
+  const nextIndent = Math.max(0, Math.min(10, currentIndent + deltaSteps));
+
+  calloutBox.dataset.indent = String(nextIndent);
+  calloutBox.style.marginLeft = nextIndent === 0 ? '0px' : `${nextIndent * stepPx}px`;
+  calloutBox.style.marginRight = 'auto';
+
+  const indentPx = nextIndent * stepPx;
+  calloutBox.style.maxWidth = indentPx > 0 ? `calc(100% - ${indentPx}px)` : '100%';
+}
+
 function adjustParagraphIndent(deltaPx) {
   pushUndoState();
+
+  const selectedCallout = editorCanvas.querySelector('.callout-box.selected');
+  if (selectedCallout) {
+    adjustCalloutIndent(selectedCallout, deltaPx);
+    showCalloutMenu(selectedCallout);
+    recordPostActionState();
+    scheduleAutoSave();
+    return;
+  }
+
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return;
 
@@ -2988,6 +3057,20 @@ function executeShortcutAction(action) {
   }
 }
 
+function isCaretAtEndOfCallout(calloutContainer, range) {
+  if (!calloutContainer || !range || !range.collapsed) return false;
+  const testRange = range.cloneRange();
+  testRange.selectNodeContents(calloutContainer);
+  testRange.setStart(range.endContainer, range.endOffset);
+
+  const remainingText = testRange.toString().replace(/[\u200B\s\n\r]/g, '');
+  if (remainingText.length > 0) return false;
+
+  const frag = testRange.cloneContents();
+  const hasVisibleMedia = frag.querySelector('img, table');
+  return !hasVisibleMedia;
+}
+
 editorCanvas.addEventListener('keydown', (e) => {
   const pressedCombo = normalizeKeyEventToShortcut(e);
   if (pressedCombo) {
@@ -2999,6 +3082,19 @@ editorCanvas.addEventListener('keydown', (e) => {
       executeShortcutAction(matchedAction);
       return;
     }
+  }
+
+  // TAB / SHIFT+TAB no marcador selecionado (clique no canto/borda)
+  const selectedCallout = editorCanvas.querySelector('.callout-box.selected');
+  if (selectedCallout && e.key === 'Tab') {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndoState();
+    adjustCalloutIndent(selectedCallout, e.shiftKey ? -28 : 28);
+    showCalloutMenu(selectedCallout);
+    recordPostActionState();
+    scheduleAutoSave();
+    return;
   }
 
   if ((e.key === 'Backspace' || e.key === 'Delete') && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -3027,14 +3123,59 @@ editorCanvas.addEventListener('keydown', (e) => {
     }
   }
 
+  const sel = window.getSelection();
+  const anchorEl = sel && sel.rangeCount > 0
+    ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
+    : null;
+  const activeCallout = anchorEl?.closest('.callout-box');
+
   if (e.key === 'Enter' && !e.shiftKey) {
-    const sel = window.getSelection();
-    if (sel && sel.anchorNode) {
-      const li = (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)?.closest('li');
+    if (anchorEl) {
+      const li = anchorEl.closest('li');
       if (li && editorCanvas.contains(li) && li.closest('ul.custom-list')) {
         handleEnterInsideList(e, li);
         return;
       }
+
+      // Garante quebra de linha limpa dentro do marcador sem duplicar o box
+      if (activeCallout && editorCanvas.contains(activeCallout)) {
+        e.preventDefault();
+        e.stopPropagation();
+        pushUndoState();
+        document.execCommand('insertLineBreak');
+        recordPostActionState();
+        scheduleAutoSave();
+        return;
+      }
+    }
+  }
+
+  // Seta para baixo no final da última linha do marcador: cria linha em branco fora e sai dele
+  if (e.key === 'ArrowDown' && activeCallout && sel && sel.rangeCount > 0 && sel.isCollapsed) {
+    const contentContainer = activeCallout.querySelector('.callout-content') || activeCallout;
+    if (isCaretAtEndOfCallout(contentContainer, sel.getRangeAt(0))) {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndoState();
+
+      let nextEl = activeCallout.nextElementSibling;
+      if (!nextEl || nextEl.tagName !== 'P' || nextEl.textContent.trim() !== '') {
+        const newLine = document.createElement('p');
+        newLine.innerHTML = '<br>';
+        activeCallout.after(newLine);
+        nextEl = newLine;
+      }
+
+      clearCalloutSelections();
+      const outRange = document.createRange();
+      outRange.setStart(nextEl, 0);
+      outRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(outRange);
+
+      recordPostActionState();
+      scheduleAutoSave();
+      return;
     }
   }
 
@@ -3050,6 +3191,24 @@ editorCanvas.addEventListener('keydown', (e) => {
     performUndo();
   }
 });
+
+// Tab / Shift+Tab global quando o marcador está selecionado mesmo se o foco do teclado estiver fora do texto
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+
+  const selectedCallout = editorCanvas.querySelector('.callout-box.selected');
+  if (selectedCallout && document.activeElement !== editorCanvas && !editorCanvas.contains(document.activeElement)) {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndoState();
+    adjustCalloutIndent(selectedCallout, e.shiftKey ? -28 : 28);
+    showCalloutMenu(selectedCallout);
+    recordPostActionState();
+    scheduleAutoSave();
+  }
+}, true);
 
 /* ==========================================================================
    TABELAS: MINI-GRADE INTERATIVA 10x10, ALINHAMENTO, MESCLAGEM E REDIMENSIONAMENTO
@@ -3823,7 +3982,7 @@ function sanitizePastedHtml(rawHtml, isInsideCallout = false) {
       if (rowSpan && parseInt(rowSpan, 10) > 1) cell.setAttribute('rowspan', rowSpan);
 
       cell.style.width = '140px';
-      if (bg && !isWhiteOrTransparentColor(bg)) {
+      if (!isInsideCallout && bg && !isWhiteOrTransparentColor(bg)) {
         cell.style.backgroundColor = bg;
       }
       if (align) {
@@ -3866,7 +4025,8 @@ function sanitizePastedHtml(rawHtml, isInsideCallout = false) {
       el.style.removeProperty('mso-hansi-font-family');
 
       const bg = el.style.backgroundColor;
-      if (isInsideCallout || isWhiteOrTransparentColor(bg)) {
+      const bgShorthand = el.style.background;
+      if (isInsideCallout || isWhiteOrTransparentColor(bg) || isWhiteOrTransparentColor(bgShorthand)) {
         el.style.removeProperty('background');
         el.style.removeProperty('background-color');
       }
@@ -3968,7 +4128,8 @@ editorCanvas.addEventListener('paste', async (e) => {
     ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
     : null;
   const currentLi = anchorEl?.closest('li');
-  const isInsideCallout = Boolean(anchorEl?.closest('.callout-box'));
+  const activeCallout = anchorEl?.closest('.callout-box');
+  const isInsideCallout = Boolean(activeCallout);
 
   const htmlData = clipboardData.getData('text/html');
   if (htmlData) {
@@ -3978,6 +4139,10 @@ editorCanvas.addEventListener('paste', async (e) => {
 
     const tempContainer = document.createElement('div');
     tempContainer.innerHTML = cleanHtml;
+    if (isInsideCallout) {
+      clearAllBackgroundsFromFragment(tempContainer);
+    }
+
     const pastedLists = Array.from(tempContainer.querySelectorAll('ul.custom-list'));
 
     if (currentLi && currentLi.closest('ul.custom-list') && pastedLists.length > 0) {
@@ -4005,6 +4170,7 @@ editorCanvas.addEventListener('paste', async (e) => {
         } else {
           const range = sel.getRangeAt(0);
           const frag = range.createContextualFragment(firstHtml);
+          if (isInsideCallout) clearAllBackgroundsFromFragment(frag);
           range.deleteContents();
           range.insertNode(frag);
         }
@@ -4034,13 +4200,14 @@ editorCanvas.addEventListener('paste', async (e) => {
 
     if (currentLi && currentLi.closest('ul.custom-list') && pastedLists.length === 0) {
       const targetContentBox = currentLi.querySelector('.list-item-content');
-      const singleLineHtml = normalizeSoftWrappedTextInHtml(cleanHtml);
+      const singleLineHtml = normalizeSoftWrappedTextInHtml(tempContainer.innerHTML);
       if (targetContentBox && singleLineHtml) {
         if (getListItemTextWithoutBullet(currentLi) === '') {
           targetContentBox.innerHTML = singleLineHtml;
         } else {
           const range = sel.getRangeAt(0);
           const frag = range.createContextualFragment(singleLineHtml);
+          if (isInsideCallout) clearAllBackgroundsFromFragment(frag);
           range.deleteContents();
           range.insertNode(frag);
         }
@@ -4056,7 +4223,8 @@ editorCanvas.addEventListener('paste', async (e) => {
       const range = sel.getRangeAt(0);
       if (!sel.isCollapsed) range.deleteContents();
 
-      const frag = range.createContextualFragment(cleanHtml);
+      const frag = range.createContextualFragment(tempContainer.innerHTML);
+      if (isInsideCallout) clearAllBackgroundsFromFragment(frag);
       const lastInserted = frag.lastChild;
       range.insertNode(frag);
 
@@ -4068,7 +4236,11 @@ editorCanvas.addEventListener('paste', async (e) => {
         sel.addRange(afterRange);
       }
     } else {
-      editorCanvas.insertAdjacentHTML('beforeend', cleanHtml);
+      editorCanvas.insertAdjacentHTML('beforeend', tempContainer.innerHTML);
+    }
+
+    if (activeCallout) {
+      clearAllBackgroundsFromFragment(activeCallout);
     }
 
     rebindDynamicElements();
@@ -4366,6 +4538,7 @@ function ensureCalloutHandles(box) {
 
 function setupCalloutInteractions(box) {
   ensureCalloutHandles(box);
+  clearAllBackgroundsFromFragment(box);
 }
 
 function showCalloutMenu(box) {
@@ -4597,7 +4770,7 @@ function migrateLegacyListItems() {
 }
 
 function normalizeAllBlocksLineHeight() {
-  const blocks = editorCanvas.querySelectorAll('p, div:not(.callout-box):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer), li, blockquote');
+  const blocks = editorCanvas.querySelectorAll('p, div:not(.callout-box):not(.callout-content):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer), li, blockquote');
   blocks.forEach(blk => {
     const customSpacing = blk.dataset.lineSpacing;
     const baseFontSize = parseFloat(window.getComputedStyle(blk).fontSize) || 15;
@@ -4657,7 +4830,8 @@ function getClosestBlock(node) {
   let curr = node.nodeType === 3 ? node.parentElement : node;
   while (curr && curr !== editorCanvas) {
     if (['P', 'DIV', 'H1', 'H2', 'H3', 'LI', 'BLOCKQUOTE'].includes(curr.tagName) &&
-        !curr.classList.contains('list-item-content')) {
+        !curr.classList.contains('list-item-content') &&
+        !curr.classList.contains('callout-content')) {
       return curr;
     }
     curr = curr.parentElement;
