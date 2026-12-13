@@ -899,9 +899,6 @@ document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
   document.getElementById('sidebar').classList.toggle('collapsed');
 });
 
-window.addEventListener('resize', syncFloatingIndexButtonPosition);
-syncFloatingIndexButtonPosition();
-
 /* ==========================================================================
    PALETA DE 6 CORES (TEXTO, MARCA-TEXTO E SINCRONIZAÇÃO COM LISTA)
    ========================================================================== */
