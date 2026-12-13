@@ -238,7 +238,7 @@ function getCleanEditorHtmlSnapshot() {
   clone.querySelectorAll('.cell-selected').forEach(el => el.classList.remove('cell-selected'));
   clone.querySelectorAll('.bullet-selected').forEach(el => el.classList.remove('bullet-selected'));
   clone.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
-  clone.querySelectorAll('.anchor-flash').forEach(el => el.classList.remove('anchor-flash'));
+  clone.querySelectorAll('.anchor-flash, .index-flash').forEach(el => el.classList.remove('anchor-flash', 'index-flash'));
   clone.querySelectorAll('.col-resizer, .row-resizer, .table-corner-resizer, .callout-handle').forEach(el => el.remove());
   return clone.innerHTML;
 }
@@ -294,6 +294,7 @@ function recordPostActionState() {
     if (undoStack.length > MAX_UNDO) undoStack.shift();
   }
   lastCommittedHtml = current;
+  refreshFloatingIndexIfOpen();
 }
 
 function performUndo() {
@@ -305,6 +306,7 @@ function performUndo() {
     editorCanvas.innerHTML = targetHtml;
     lastCommittedHtml = targetHtml;
     rebindDynamicElements();
+    refreshFloatingIndexIfOpen();
     scheduleAutoSave();
     return;
   }
@@ -315,6 +317,7 @@ function performUndo() {
     editorCanvas.innerHTML = targetHtml;
     lastCommittedHtml = targetHtml;
     rebindDynamicElements();
+    refreshFloatingIndexIfOpen();
     scheduleAutoSave();
   }
 }
@@ -829,6 +832,7 @@ function loadActivePageIntoEditor() {
     titleInput.placeholder = activeSectionId ? 'Crie uma página na coluna ao lado...' : 'Crie ou selecione uma seção...';
     editorCanvas.innerHTML = '';
     initUndoHistory();
+    refreshFloatingIndexIfOpen();
     return;
   }
   titleInput.placeholder = 'Título da Página...';
@@ -836,6 +840,7 @@ function loadActivePageIntoEditor() {
   editorCanvas.innerHTML = page.content || '<p><br></p>';
   rebindDynamicElements();
   initUndoHistory();
+  refreshFloatingIndexIfOpen();
 }
 
 document.getElementById('add-page-btn')?.addEventListener('click', async () => {
@@ -1094,6 +1099,236 @@ document.getElementById('remove-highlight-btn')?.addEventListener('click', (e) =
     e.stopPropagation();
     openColorPalettePopover('highlight', e.currentTarget);
   });
+});
+
+/* ==========================================================================
+   ÍNDICE HIERÁRQUICO DA PÁGINA (TÍTULO, CAPÍTULO, SEÇÃO, SUBTÍTULO)
+   ========================================================================== */
+const indexAssignPopover = document.getElementById('index-assign-popover');
+const floatingIndexPopup = document.getElementById('floating-index-popup');
+const floatingIndexList = document.getElementById('floating-index-list');
+
+const INDEX_LEVEL_META = {
+  title: { icon: '📌', label: 'Título', indent: 0, weight: '700', size: '13.5px' },
+  chapter: { icon: '📘', label: 'Capítulo', indent: 12, weight: '600', size: '13px' },
+  section: { icon: '📂', label: 'Seção', indent: 24, weight: '500', size: '12.5px' },
+  subtitle: { icon: '▫️', label: 'Subtítulo', indent: 36, weight: '400', size: '12px' }
+};
+
+document.getElementById('index-menu-btn')?.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  saveCurrentSelection();
+});
+
+document.getElementById('index-menu-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  positionPopoverBelow(indexAssignPopover, e.currentTarget);
+});
+
+document.getElementById('close-index-assign-popover')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (indexAssignPopover) indexAssignPopover.style.display = 'none';
+});
+
+function assignIndexLevelToSelection(level) {
+  restoreSavedSelection();
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || !editorCanvas.contains(sel.anchorNode)) {
+    showToast('Selecione um trecho ou posicione o cursor no parágrafo.');
+    return;
+  }
+
+  pushUndoState();
+
+  if (!sel.isCollapsed) {
+    const range = sel.getRangeAt(0);
+    const span = document.createElement('span');
+    span.className = 'editor-index-entry';
+    span.dataset.indexLevel = level;
+    span.id = 'idx_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+
+    try {
+      range.surroundContents(span);
+    } catch (_) {
+      const frag = range.extractContents();
+      span.appendChild(frag);
+      range.insertNode(span);
+    }
+
+    sel.removeAllRanges();
+    const afterRange = document.createRange();
+    afterRange.selectNodeContents(span);
+    afterRange.collapse(false);
+    sel.addRange(afterRange);
+  } else {
+    const block = getClosestBlock(sel.anchorNode);
+    if (!block || block === editorCanvas) {
+      showToast('Posicione o cursor sobre um texto válido.');
+      return;
+    }
+    if (!block.id) {
+      block.id = 'idx_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    }
+    block.classList.add('editor-index-entry');
+    block.dataset.indexLevel = level;
+  }
+
+  if (indexAssignPopover) indexAssignPopover.style.display = 'none';
+  recordPostActionState();
+  scheduleAutoSave();
+  showToast(`Adicionado ao índice como ${INDEX_LEVEL_META[level]?.label || level}.`);
+}
+
+function removeIndexLevelFromSelection() {
+  restoreSavedSelection();
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || !editorCanvas.contains(sel.anchorNode)) {
+    showToast('Posicione o cursor no item marcado no índice.');
+    return;
+  }
+
+  const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+  const markedEl = anchorEl?.closest('.editor-index-entry, [data-index-level]');
+
+  if (!markedEl || !editorCanvas.contains(markedEl)) {
+    showToast('Nenhum marcador de índice encontrado na posição do cursor.');
+    return;
+  }
+
+  pushUndoState();
+
+  if (markedEl.tagName === 'SPAN' && markedEl.classList.contains('editor-index-entry')) {
+    const parent = markedEl.parentNode;
+    while (markedEl.firstChild) {
+      parent.insertBefore(markedEl.firstChild, markedEl);
+    }
+    markedEl.remove();
+  } else {
+    markedEl.classList.remove('editor-index-entry');
+    delete markedEl.dataset.indexLevel;
+  }
+
+  if (indexAssignPopover) indexAssignPopover.style.display = 'none';
+  recordPostActionState();
+  scheduleAutoSave();
+  showToast('Removido do índice.');
+}
+
+document.querySelectorAll('.index-level-choice').forEach(btn => {
+  btn.addEventListener('mousedown', (e) => e.preventDefault());
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const level = btn.dataset.idxLevel;
+    if (level) assignIndexLevelToSelection(level);
+  });
+});
+
+document.getElementById('remove-index-mark-btn')?.addEventListener('mousedown', (e) => e.preventDefault());
+document.getElementById('remove-index-mark-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  removeIndexLevelFromSelection();
+});
+
+function renderFloatingIndexList() {
+  if (!floatingIndexList) return;
+  floatingIndexList.innerHTML = '';
+
+  const entries = Array.from(editorCanvas.querySelectorAll('.editor-index-entry, [data-index-level]'));
+  if (entries.length === 0) {
+    floatingIndexList.innerHTML = '<div class="empty-popover-msg">Nenhum item no índice desta página.<br>Selecione um texto e clique no botão de Índice na barra superior.</div>';
+    return;
+  }
+
+  entries.forEach((el, idx) => {
+    if (!el.id) {
+      el.id = 'idx_' + Date.now() + '_' + idx;
+    }
+    const level = el.dataset.indexLevel || 'section';
+    const meta = INDEX_LEVEL_META[level] || INDEX_LEVEL_META.section;
+    const rawText = (el.textContent || '').replace(/\u200B/g, '').trim() || '(Sem texto)';
+
+    const row = document.createElement('div');
+    row.className = 'popover-item-row';
+    row.style.paddingLeft = (8 + meta.indent) + 'px';
+    row.style.fontWeight = meta.weight;
+    row.style.fontSize = meta.size;
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'popover-item-preview';
+    labelSpan.textContent = `${meta.icon} ${rawText}`;
+    labelSpan.title = rawText;
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-delete-x';
+    delBtn.title = 'Remover do índice';
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pushUndoState();
+      if (el.tagName === 'SPAN' && el.classList.contains('editor-index-entry')) {
+        const parent = el.parentNode;
+        while (el.firstChild) {
+          parent.insertBefore(el.firstChild, el);
+        }
+        el.remove();
+      } else {
+        el.classList.remove('editor-index-entry');
+        delete el.dataset.indexLevel;
+      }
+      recordPostActionState();
+      scheduleAutoSave();
+      renderFloatingIndexList();
+    });
+
+    row.appendChild(labelSpan);
+    row.appendChild(delBtn);
+
+    row.addEventListener('click', () => {
+      const editorContainer = document.getElementById('editor-container');
+      anchorReturnState = {
+        notebookId: activeNotebookId,
+        sectionId: activeSectionId,
+        pageId: activePageId,
+        scrollTop: editorContainer ? editorContainer.scrollTop : 0
+      };
+
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('anchor-flash');
+      setTimeout(() => el.classList.remove('anchor-flash'), 1800);
+
+      const returnBar = document.getElementById('anchor-return-bar');
+      if (returnBar) returnBar.style.display = 'flex';
+      if (floatingIndexPopup) floatingIndexPopup.style.display = 'none';
+    });
+
+    floatingIndexList.appendChild(row);
+  });
+}
+
+function refreshFloatingIndexIfOpen() {
+  if (floatingIndexPopup && floatingIndexPopup.style.display !== 'none') {
+    renderFloatingIndexList();
+  }
+}
+
+document.getElementById('floating-index-toggle-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!floatingIndexPopup) return;
+  const isOpen = floatingIndexPopup.style.display === 'flex';
+  closeAllPopovers();
+  if (!isOpen) {
+    renderFloatingIndexList();
+    const rect = e.currentTarget.getBoundingClientRect();
+    floatingIndexPopup.style.display = 'flex';
+    floatingIndexPopup.style.top = Math.max(52, rect.top) + 'px';
+    floatingIndexPopup.style.left = Math.min(window.innerWidth - 310, rect.right + 8) + 'px';
+  }
+});
+
+document.getElementById('close-floating-index-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (floatingIndexPopup) floatingIndexPopup.style.display = 'none';
 });
 
 /* ==========================================================================
@@ -4831,6 +5066,8 @@ document.addEventListener('click', (e) => {
       !e.target.closest('#list-menu-btn') &&
       !e.target.closest('#spacing-menu-btn') &&
       !e.target.closest('#insert-table-btn') &&
+      !e.target.closest('#index-menu-btn') &&
+      !e.target.closest('#floating-index-toggle-btn') &&
       !e.target.closest('.list-bullet-marker') &&
       !e.target.closest('#bullet-editor-popover')) {
     closeAllPopovers();
@@ -4888,6 +5125,7 @@ editorCanvas.addEventListener('input', () => {
   typingUndoTimer = setTimeout(() => {
     commitTypingSnapshot();
   }, 450);
+  refreshFloatingIndexIfOpen();
   scheduleAutoSave();
 });
 
