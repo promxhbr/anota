@@ -870,9 +870,38 @@ document.getElementById('add-page-btn')?.addEventListener('click', async () => {
   }
 });
 
+function syncFloatingIndexButtonPosition() {
+  const indexBtn = document.getElementById('floating-index-toggle-btn');
+  const sidebar = document.getElementById('sidebar');
+  if (!indexBtn || !sidebar) return;
+
+  const isCollapsed = sidebar.classList.contains('collapsed');
+  document.body.classList.toggle('sidebar-collapsed', isCollapsed);
+  indexBtn.style.left = isCollapsed ? '0px' : sidebar.offsetWidth + 'px';
+
+  if (!indexBtn.dataset.iconNormalized) {
+    indexBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="9" y1="6" x2="20" y2="6"></line>
+        <line x1="9" y1="12" x2="20" y2="12"></line>
+        <line x1="9" y1="18" x2="20" y2="18"></line>
+        <circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none"></circle>
+        <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
+        <circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none"></circle>
+      </svg>
+    `;
+    indexBtn.title = 'Índice da Página';
+    indexBtn.dataset.iconNormalized = 'true';
+  }
+}
+
 document.getElementById('toggle-sidebar-btn')?.addEventListener('click', () => {
   document.getElementById('sidebar').classList.toggle('collapsed');
+  syncFloatingIndexButtonPosition();
 });
+
+window.addEventListener('resize', syncFloatingIndexButtonPosition);
+syncFloatingIndexButtonPosition();
 
 /* ==========================================================================
    PALETA DE 6 CORES (TEXTO, MARCA-TEXTO E SINCRONIZAÇÃO COM LISTA)
