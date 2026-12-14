@@ -1670,7 +1670,7 @@ document.getElementById('style-modal-save-btn')?.addEventListener('click', async
 });
 
 /* ==========================================================================
-   BOTÃO ÚNICO DE DESTAQUE (CALLOUTS)
+   BOTÃO ÚNICO DE DESTAQUE (CALLOUTS) E FILTRO GLOBAL DE MARCADORES
    ========================================================================== */
 const calloutsPopover = document.getElementById('callouts-popover');
 const calloutsPopoverList = document.getElementById('callouts-popover-list');
@@ -1829,6 +1829,7 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
 
   const box = document.createElement('div');
   box.className = 'callout-box align-left';
+  box.dataset.calloutType = label;
   box.style.backgroundColor = bgColor;
   box.style.borderLeftColor = darkerTone;
 
@@ -1888,6 +1889,336 @@ function insertCustomCalloutBox(label, bgColor, showTitle) {
   recordPostActionState();
   scheduleAutoSave();
 }
+
+/* ==========================================================================
+   FILTRO DE MARCADORES (POR TÍTULO, CADERNO, SEÇÃO E PÁGINA)
+   ========================================================================== */
+const calloutFilterModal = document.getElementById('callout-filter-modal');
+const filterCalloutTypeSelect = document.getElementById('filter-callout-type');
+const filterCalloutNotebookSelect = document.getElementById('filter-callout-notebook');
+const filterCalloutSectionSelect = document.getElementById('filter-callout-section');
+const filterCalloutPageSelect = document.getElementById('filter-callout-page');
+const filterCalloutCountEl = document.getElementById('filter-callout-count');
+const calloutFilterResultsEl = document.getElementById('callout-filter-results');
+
+let allScannedCalloutsCache = [];
+
+function resolveCalloutLabelFromElement(boxEl) {
+  const dataType = (boxEl.dataset?.calloutType || '').trim();
+  if (dataType) return dataType;
+
+  const badgeText = (boxEl.querySelector('.callout-badge-title')?.textContent || '').trim();
+  if (badgeText) return badgeText;
+
+  const rawBg = boxEl.style.backgroundColor || '';
+  if (rawBg) {
+    const hexBg = rgbToHex(rawBg).toLowerCase();
+    const matchedPreset = calloutPresets.find(cp => (cp.style_json?.color || '').toLowerCase() === hexBg);
+    if (matchedPreset) {
+      return matchedPreset.name.replace(/^__CALLOUT__/, '').trim();
+    }
+  }
+
+  return 'Sem título';
+}
+
+function collectAllCalloutsAcrossWorkspace() {
+  const results = [];
+  const parser = new DOMParser();
+
+  pages.forEach(pg => {
+    const sec = sections.find(s => s.id === pg.section_id);
+    if (!sec) return;
+    const nb = notebooks.find(n => n.id === sec.notebook_id);
+    if (!nb) return;
+
+    const htmlToScan = (pg.id === activePageId)
+      ? getCleanEditorHtmlSnapshot()
+      : (pg.content || '');
+
+    if (!htmlToScan || !htmlToScan.includes('callout-box')) return;
+
+    const doc = parser.parseFromString(htmlToScan, 'text/html');
+    const boxes = Array.from(doc.querySelectorAll('.callout-box'));
+
+    boxes.forEach((boxEl, boxIdx) => {
+      const label = resolveCalloutLabelFromElement(boxEl);
+      const bgColor = boxEl.style.backgroundColor || '#e3f2fd';
+      const borderColor = boxEl.style.borderLeftColor || darkenHexColor(rgbToHex(bgColor), 45);
+
+      const contentClone = (boxEl.querySelector('.callout-content') || boxEl).cloneNode(true);
+      contentClone.querySelectorAll('.callout-badge-title, .callout-handle').forEach(el => el.remove());
+      const snippetText = (contentClone.textContent || '')
+        .replace(/\u200B/g, '')
+        .replace(/\s+/g, ' ')
+        .trim() || '(Marcador sem texto)';
+
+      results.push({
+        notebookId: nb.id,
+        notebookName: nb.name,
+        sectionId: sec.id,
+        sectionName: sec.name,
+        pageId: pg.id,
+        pageTitle: pg.title || 'Sem título',
+        calloutIndex: boxIdx,
+        label,
+        bgColor,
+        borderColor,
+        snippetText
+      });
+    });
+  });
+
+  return results;
+}
+
+function populateCalloutFilterTypeOptions() {
+  if (!filterCalloutTypeSelect) return;
+  const prevVal = filterCalloutTypeSelect.value || '__ALL__';
+
+  const titlesSet = new Set();
+  calloutPresets.forEach(cp => {
+    const clean = cp.name.replace(/^__CALLOUT__/, '').trim();
+    if (clean) titlesSet.add(clean);
+  });
+  allScannedCalloutsCache.forEach(item => {
+    if (item.label) titlesSet.add(item.label);
+  });
+
+  filterCalloutTypeSelect.innerHTML = '<option value="__ALL__">Todos os marcadores</option>';
+  Array.from(titlesSet).forEach(title => {
+    const opt = document.createElement('option');
+    opt.value = title;
+    opt.textContent = title;
+    filterCalloutTypeSelect.appendChild(opt);
+  });
+
+  if (Array.from(filterCalloutTypeSelect.options).some(o => o.value === prevVal)) {
+    filterCalloutTypeSelect.value = prevVal;
+  } else {
+    filterCalloutTypeSelect.value = '__ALL__';
+  }
+}
+
+function populateCalloutFilterNotebookOptions() {
+  if (!filterCalloutNotebookSelect) return;
+  const prevVal = filterCalloutNotebookSelect.value || '__ALL__';
+
+  filterCalloutNotebookSelect.innerHTML = '<option value="__ALL__">Todos os cadernos</option>';
+  notebooks.forEach(nb => {
+    const opt = document.createElement('option');
+    opt.value = nb.id;
+    opt.textContent = nb.name;
+    filterCalloutNotebookSelect.appendChild(opt);
+  });
+
+  if (Array.from(filterCalloutNotebookSelect.options).some(o => o.value === prevVal)) {
+    filterCalloutNotebookSelect.value = prevVal;
+  } else {
+    filterCalloutNotebookSelect.value = '__ALL__';
+  }
+}
+
+function populateCalloutFilterSectionOptions() {
+  if (!filterCalloutSectionSelect) return;
+  const selectedNbId = filterCalloutNotebookSelect.value;
+  const prevVal = filterCalloutSectionSelect.value || '__ALL__';
+
+  filterCalloutSectionSelect.innerHTML = '<option value="__ALL__">Todas as seções</option>';
+  const filteredSecs = selectedNbId === '__ALL__'
+    ? sections
+    : sections.filter(s => s.notebook_id === selectedNbId);
+
+  filteredSecs.forEach(sec => {
+    const opt = document.createElement('option');
+    opt.value = sec.id;
+    if (selectedNbId === '__ALL__') {
+      const parentNb = notebooks.find(n => n.id === sec.notebook_id);
+      opt.textContent = parentNb ? `${parentNb.name} › ${sec.name}` : sec.name;
+    } else {
+      opt.textContent = sec.name;
+    }
+    filterCalloutSectionSelect.appendChild(opt);
+  });
+
+  if (Array.from(filterCalloutSectionSelect.options).some(o => o.value === prevVal)) {
+    filterCalloutSectionSelect.value = prevVal;
+  } else {
+    filterCalloutSectionSelect.value = '__ALL__';
+  }
+}
+
+function populateCalloutFilterPageOptions() {
+  if (!filterCalloutPageSelect) return;
+  const selectedNbId = filterCalloutNotebookSelect.value;
+  const selectedSecId = filterCalloutSectionSelect.value;
+  const prevVal = filterCalloutPageSelect.value || '__ALL__';
+
+  filterCalloutPageSelect.innerHTML = '<option value="__ALL__">Todas as páginas</option>';
+
+  const allowedSecIds = selectedSecId !== '__ALL__'
+    ? new Set([selectedSecId])
+    : new Set(
+        (selectedNbId === '__ALL__' ? sections : sections.filter(s => s.notebook_id === selectedNbId))
+          .map(s => s.id)
+      );
+
+  const filteredPages = pages.filter(p => allowedSecIds.has(p.section_id));
+  filteredPages.forEach(pg => {
+    const opt = document.createElement('option');
+    opt.value = pg.id;
+    if (selectedSecId === '__ALL__') {
+      const sec = sections.find(s => s.id === pg.section_id);
+      opt.textContent = sec ? `${sec.name} › ${pg.title || 'Sem título'}` : (pg.title || 'Sem título');
+    } else {
+      opt.textContent = pg.title || 'Sem título';
+    }
+    filterCalloutPageSelect.appendChild(opt);
+  });
+
+  if (Array.from(filterCalloutPageSelect.options).some(o => o.value === prevVal)) {
+    filterCalloutPageSelect.value = prevVal;
+  } else {
+    filterCalloutPageSelect.value = '__ALL__';
+  }
+}
+
+function renderFilteredCalloutResults() {
+  if (!calloutFilterResultsEl) return;
+
+  const selType = filterCalloutTypeSelect.value;
+  const selNb = filterCalloutNotebookSelect.value;
+  const selSec = filterCalloutSectionSelect.value;
+  const selPage = filterCalloutPageSelect.value;
+
+  const filtered = allScannedCalloutsCache.filter(item => {
+    if (selType !== '__ALL__' && item.label.toLowerCase() !== selType.toLowerCase()) return false;
+    if (selNb !== '__ALL__' && item.notebookId !== selNb) return false;
+    if (selSec !== '__ALL__' && item.sectionId !== selSec) return false;
+    if (selPage !== '__ALL__' && item.pageId !== selPage) return false;
+    return true;
+  });
+
+  if (filterCalloutCountEl) {
+    filterCalloutCountEl.textContent = filtered.length === 1
+      ? '1 marcador encontrado'
+      : `${filtered.length} marcadores encontrados`;
+  }
+
+  calloutFilterResultsEl.innerHTML = '';
+
+  if (filtered.length === 0) {
+    calloutFilterResultsEl.innerHTML = '<div class="empty-popover-msg">Nenhum marcador encontrado com os filtros selecionados.</div>';
+    return;
+  }
+
+  filtered.forEach(item => {
+    const card = document.createElement('div');
+    card.className = 'filtered-callout-card';
+    card.style.backgroundColor = item.bgColor;
+    card.style.borderLeftColor = item.borderColor;
+
+    const darkerTitle = darkenHexColor(rgbToHex(item.bgColor), 45);
+    card.innerHTML = `
+      <div class="filtered-callout-card-top">
+        <span class="filtered-callout-badge" style="color:${darkerTitle}">${escapeHtml(item.label)}</span>
+        <span class="filtered-callout-path" title="${escapeHtml(item.notebookName)} › ${escapeHtml(item.sectionName)} › ${escapeHtml(item.pageTitle)}">
+          ${escapeHtml(item.notebookName)} › ${escapeHtml(item.sectionName)} › ${escapeHtml(item.pageTitle)}
+        </span>
+      </div>
+      <div class="filtered-callout-snippet">${escapeHtml(item.snippetText)}</div>
+    `;
+
+    card.addEventListener('click', () => {
+      navigateToFilteredCallout(item);
+    });
+
+    calloutFilterResultsEl.appendChild(card);
+  });
+}
+
+async function navigateToFilteredCallout(item) {
+  calloutFilterModal?.classList.remove('open');
+
+  const editorContainer = document.getElementById('editor-container');
+  anchorReturnState = {
+    notebookId: activeNotebookId,
+    sectionId: activeSectionId,
+    pageId: activePageId,
+    scrollTop: editorContainer ? editorContainer.scrollTop : 0
+  };
+
+  if (item.pageId !== activePageId) {
+    await saveCurrentPageToSupabase();
+    activeNotebookId = item.notebookId;
+    activeSectionId = item.sectionId;
+    activePageId = item.pageId;
+    if (activeNotebookId) expandedNotebookIds.add(activeNotebookId);
+    renderAllNav();
+  }
+
+  setTimeout(() => {
+    const boxes = editorCanvas.querySelectorAll('.callout-box');
+    const targetBox = boxes[item.calloutIndex];
+    if (targetBox) {
+      targetBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      targetBox.classList.add('anchor-flash');
+      setTimeout(() => targetBox.classList.remove('anchor-flash'), 1800);
+      const returnBar = document.getElementById('anchor-return-bar');
+      if (returnBar) returnBar.style.display = 'flex';
+    } else {
+      showToast('Marcador não localizado na página.');
+    }
+  }, 80);
+}
+
+function openCalloutFilterModal() {
+  closeAllPopovers();
+  allScannedCalloutsCache = collectAllCalloutsAcrossWorkspace();
+
+  populateCalloutFilterTypeOptions();
+  populateCalloutFilterNotebookOptions();
+  populateCalloutFilterSectionOptions();
+  populateCalloutFilterPageOptions();
+  renderFilteredCalloutResults();
+
+  calloutFilterModal?.classList.add('open');
+}
+
+document.getElementById('filter-callouts-btn')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  openCalloutFilterModal();
+});
+
+document.getElementById('close-callout-filter-btn')?.addEventListener('click', () => {
+  calloutFilterModal?.classList.remove('open');
+});
+
+filterCalloutTypeSelect?.addEventListener('change', renderFilteredCalloutResults);
+
+filterCalloutNotebookSelect?.addEventListener('change', () => {
+  populateCalloutFilterSectionOptions();
+  populateCalloutFilterPageOptions();
+  renderFilteredCalloutResults();
+});
+
+filterCalloutSectionSelect?.addEventListener('change', () => {
+  populateCalloutFilterPageOptions();
+  renderFilteredCalloutResults();
+});
+
+filterCalloutPageSelect?.addEventListener('change', renderFilteredCalloutResults);
+
+document.getElementById('reset-callout-filters-btn')?.addEventListener('click', () => {
+  if (filterCalloutTypeSelect) filterCalloutTypeSelect.value = '__ALL__';
+  if (filterCalloutNotebookSelect) filterCalloutNotebookSelect.value = '__ALL__';
+  populateCalloutFilterSectionOptions();
+  if (filterCalloutSectionSelect) filterCalloutSectionSelect.value = '__ALL__';
+  populateCalloutFilterPageOptions();
+  if (filterCalloutPageSelect) filterCalloutPageSelect.value = '__ALL__';
+  renderFilteredCalloutResults();
+});
 
 /* ==========================================================================
    LISTAS: ALINHAMENTO PERFEITO (FLEX), ENTER, BACKSPACE, TAB E CORES
@@ -4460,127 +4791,99 @@ editorCanvas.addEventListener('paste', async (e) => {
     : null;
   const currentLi = anchorEl?.closest('li');
   const activeCallout = anchorEl?.closest('.callout-box');
-  const isInsideCallout = Boolean(activeCallout);
+  const isInsideCallout = !!(activeCallout && editorCanvas.contains(activeCallout));
 
   const htmlData = clipboardData.getData('text/html');
-  if (htmlData) {
-    e.preventDefault();
-    pushUndoState();
-    const cleanHtml = sanitizePastedHtml(htmlData, isInsideCallout);
+  const plainText = clipboardData.getData('text/plain');
 
-    const tempContainer = document.createElement('div');
-    tempContainer.innerHTML = cleanHtml;
-    if (isInsideCallout) {
-      clearAllBackgroundsFromFragment(tempContainer);
+  if (currentLi && editorCanvas.contains(currentLi) && currentLi.closest('ul.custom-list')) {
+    const tempDiv = document.createElement('div');
+    if (htmlData) {
+      tempDiv.innerHTML = sanitizePastedHtml(htmlData, isInsideCallout);
     }
 
-    const pastedLists = Array.from(tempContainer.querySelectorAll('ul.custom-list'));
+    const parsedLis = Array.from(tempDiv.querySelectorAll('ul.custom-list > li'));
+    const plainLines = (plainText || '')
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
 
-    if (currentLi && currentLi.closest('ul.custom-list') && pastedLists.length > 0) {
-      const targetContentBox = currentLi.querySelector('.list-item-content');
-      const allPastedLis = [];
-      pastedLists.forEach(ul => {
-        Array.from(ul.children).forEach(item => {
-          if (item.tagName === 'LI') allPastedLis.push(item);
+    if (parsedLis.length > 1 || (!htmlData && plainLines.length > 1)) {
+      e.preventDefault();
+      pushUndoState();
+
+      const bullet = currentLi.querySelector('.list-bullet-marker');
+      const baseSym = bullet ? bullet.textContent.trim() : '•';
+      const baseColor = bullet ? (bullet.style.color || activeListColor) : activeListColor;
+      const baseLevel = parseInt(currentLi.dataset.level || '0', 10) || 0;
+      const currentIsEmpty = getListItemTextWithoutBullet(currentLi) === '';
+
+      const itemsToInsert = [];
+
+      if (parsedLis.length > 1) {
+        parsedLis.forEach((pLi, idx) => {
+          const pSym = pLi.querySelector('.list-bullet-marker')?.textContent.trim() || formatSequenceMarker(baseSym, idx);
+          const pHtml = getListItemHtmlWithoutBullet(pLi);
+          const pSubLvl = parseInt(pLi.dataset.level || '0', 10) || 0;
+          itemsToInsert.push({ sym: pSym, html: pHtml, level: baseLevel + pSubLvl });
         });
+      } else {
+        plainLines.forEach((line, idx) => {
+          const m = line.match(/^(?:[•●○▪▫■□▸▹►▻‣⁃–—*-]|(\d+\.|[a-zA-Z]\.|[IVXLCDM]+\.))\s+(.*)$/);
+          const sym = m ? (m[1] || baseSym) : formatSequenceMarker(baseSym, idx);
+          const text = m ? m[2] : line;
+          itemsToInsert.push({ sym, html: escapeHtml(text), level: baseLevel });
+        });
+      }
+
+      let cursorLi = currentLi;
+      itemsToInsert.forEach((item, idx) => {
+        if (idx === 0 && currentIsEmpty) {
+          const curBullet = currentLi.querySelector('.list-bullet-marker');
+          const curContent = currentLi.querySelector('.list-item-content');
+          if (curBullet) curBullet.textContent = item.sym;
+          if (curContent) curContent.innerHTML = item.html || '\u200B';
+          cursorLi = currentLi;
+        } else {
+          const newLi = createListItemElementFromHtml(item.sym, item.html, baseColor, item.level);
+          cursorLi.after(newLi);
+          cursorLi = newLi;
+        }
       });
 
-      if (allPastedLis.length > 0 && targetContentBox) {
-        const firstLi = allPastedLis[0];
-        const firstHtml = flattenBlockChildrenToInlineHtml(firstLi.querySelector('.list-item-content') || firstLi) || '\u200B';
-        const isTargetEmpty = getListItemTextWithoutBullet(currentLi) === '';
-
-        if (isTargetEmpty) {
-          const firstBullet = firstLi.querySelector('.list-bullet-marker');
-          const curBullet = currentLi.querySelector('.list-bullet-marker');
-          if (firstBullet && curBullet) {
-            curBullet.textContent = firstBullet.textContent;
-            curBullet.style.color = firstBullet.style.color || activeListColor;
-          }
-          targetContentBox.innerHTML = firstHtml;
-        } else {
-          const range = sel.getRangeAt(0);
-          const frag = range.createContextualFragment(firstHtml);
-          if (isInsideCallout) clearAllBackgroundsFromFragment(frag);
-          range.deleteContents();
-          range.insertNode(frag);
-        }
-
-        let insertAfterNode = currentLi;
-        for (let i = 1; i < allPastedLis.length; i++) {
-          const srcLi = allPastedLis[i];
-          const srcBullet = srcLi.querySelector('.list-bullet-marker');
-          const srcBox = srcLi.querySelector('.list-item-content');
-          const normalizedLi = createListItemElementFromHtml(
-            srcBullet ? srcBullet.textContent.trim() : '•',
-            flattenBlockChildrenToInlineHtml(srcBox || srcLi),
-            srcBullet?.style.color || activeListColor,
-            parseInt(srcLi.dataset.level || '0', 10) || 0
-          );
-          insertAfterNode.after(normalizedLi);
-          insertAfterNode = normalizedLi;
-        }
-
-        rebindDynamicElements();
-        focusEndOfListItem(insertAfterNode);
-        recordPostActionState();
-        scheduleAutoSave();
-        return;
-      }
+      rebindDynamicElements();
+      focusEndOfListItem(cursorLi);
+      recordPostActionState();
+      scheduleAutoSave();
+      return;
     }
 
-    if (currentLi && currentLi.closest('ul.custom-list') && pastedLists.length === 0) {
-      const targetContentBox = currentLi.querySelector('.list-item-content');
-      const singleLineHtml = normalizeSoftWrappedTextInHtml(tempContainer.innerHTML);
-      if (targetContentBox && singleLineHtml) {
-        if (getListItemTextWithoutBullet(currentLi) === '') {
-          targetContentBox.innerHTML = singleLineHtml;
-        } else {
-          const range = sel.getRangeAt(0);
-          const frag = range.createContextualFragment(singleLineHtml);
-          if (isInsideCallout) clearAllBackgroundsFromFragment(frag);
-          range.deleteContents();
-          range.insertNode(frag);
-        }
-        rebindDynamicElements();
-        focusEndOfListItem(currentLi);
-        recordPostActionState();
-        scheduleAutoSave();
-        return;
-      }
+    if (htmlData) {
+      e.preventDefault();
+      pushUndoState();
+      const inlineHtml = flattenBlockChildrenToInlineHtml(tempDiv);
+      document.execCommand('insertHTML', false, inlineHtml);
+      normalizeAllBlocksLineHeight();
+      recordPostActionState();
+      scheduleAutoSave();
+      return;
     }
-
-    if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
-      const range = sel.getRangeAt(0);
-      if (!sel.isCollapsed) range.deleteContents();
-
-      const frag = range.createContextualFragment(tempContainer.innerHTML);
-      if (isInsideCallout) clearAllBackgroundsFromFragment(frag);
-      const lastInserted = frag.lastChild;
-      range.insertNode(frag);
-
-      if (lastInserted) {
-        const afterRange = document.createRange();
-        afterRange.setStartAfter(lastInserted);
-        afterRange.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(afterRange);
-      }
-    } else {
-      editorCanvas.insertAdjacentHTML('beforeend', tempContainer.innerHTML);
-    }
-
-    if (activeCallout) {
-      clearAllBackgroundsFromFragment(activeCallout);
-    }
-
-    rebindDynamicElements();
-    recordPostActionState();
-    scheduleAutoSave();
-    return;
   }
 
-  const plainText = clipboardData.getData('text/plain');
+  if (htmlData) {
+    const cleanHtml = sanitizePastedHtml(htmlData, isInsideCallout);
+    if (cleanHtml.trim().length > 0) {
+      e.preventDefault();
+      pushUndoState();
+      document.execCommand('insertHTML', false, cleanHtml);
+      rebindDynamicElements();
+      recordPostActionState();
+      scheduleAutoSave();
+      return;
+    }
+  }
+
   if (plainText) {
     const parsedTable = buildTableFromPlainText(plainText);
     if (parsedTable) {
@@ -4596,206 +4899,94 @@ editorCanvas.addEventListener('paste', async (e) => {
       return;
     }
 
-    if (currentLi && currentLi.closest('ul.custom-list')) {
+    const plainLines = plainText.replace(/\r\n/g, '\n').split('\n').map(l => l.trim()).filter(Boolean);
+    const markerRegex = /^(?:[•●○▪▫■□▸▹►▻‣⁃–—*-]|(\d+\.|[a-zA-Z]\.|[IVXLCDM]+\.))\s+(.*)$/;
+    const matchingLines = plainLines.filter(l => markerRegex.test(l));
+
+    if (plainLines.length >= 2 && matchingLines.length >= Math.ceil(plainLines.length * 0.6)) {
       e.preventDefault();
       pushUndoState();
-      const targetContentBox = currentLi.querySelector('.list-item-content');
-      const cleanedPlain = plainText
-        .replace(/\r\n/g, '\n')
-        .replace(/\n+/g, ' ')
-        .replace(/\u00A0/g, ' ')
-        .replace(/[ \t]{2,}/g, ' ')
-        .trim();
+      const ul = document.createElement('ul');
+      ul.className = 'custom-list';
 
-      if (targetContentBox) {
-        if (getListItemTextWithoutBullet(currentLi) === '') {
-          targetContentBox.textContent = cleanedPlain || '\u200B';
-        } else {
-          const range = sel.getRangeAt(0);
-          range.deleteContents();
-          range.insertNode(document.createTextNode(cleanedPlain));
-        }
-      }
+      plainLines.forEach((line, idx) => {
+        const m = line.match(markerRegex);
+        const sym = m ? (m[1] || '•') : formatSequenceMarker('•', idx);
+        const text = m ? m[2] : line;
+        const li = createListItemElement(sym, text, activeListColor, 0);
+        ul.appendChild(li);
+      });
+
+      insertNodeAtCursor(ul);
       rebindDynamicElements();
-      focusEndOfListItem(currentLi);
+      focusEndOfListItem(ul.lastElementChild);
+      recordPostActionState();
+      scheduleAutoSave();
+      return;
+    }
+
+    if (plainText.includes('\n')) {
+      e.preventDefault();
+      pushUndoState();
+      const paragraphs = plainText.replace(/\r\n/g, '\n').split('\n');
+      const normalizedHtml = paragraphs
+        .map(line => line.trim().length > 0 ? `<p>${escapeHtml(line)}</p>` : '<p><br></p>')
+        .join('');
+      document.execCommand('insertHTML', false, normalizedHtml);
+      rebindDynamicElements();
       recordPostActionState();
       scheduleAutoSave();
     }
   }
 });
-
-function ensureImageHandles(wrapper) {
-  if (!wrapper) return;
-  wrapper.contentEditable = 'false';
-  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
-    if (!wrapper.querySelector(`.img-handle.${pos}`)) {
-      const handle = document.createElement('div');
-      handle.className = `img-handle ${pos}`;
-      wrapper.appendChild(handle);
-    }
-  });
-}
-
-function wrapExistingImgElement(img) {
-  if (!img) return;
-  const existingWrapper = img.closest('.resizable-img-wrapper');
-  if (existingWrapper) {
-    ensureImageHandles(existingWrapper);
-    return;
-  }
-
-  const wrapper = document.createElement('div');
-  wrapper.className = 'resizable-img-wrapper align-left';
-  wrapper.contentEditable = 'false';
-
-  const currentWidth =
-    img.style.width && img.style.width !== '100%'
-      ? img.style.width
-      : img.getAttribute('width')
-      ? img.getAttribute('width') + 'px'
-      : img.offsetWidth > 0
-      ? img.offsetWidth + 'px'
-      : '360px';
-
-  wrapper.style.width = currentWidth;
-  img.removeAttribute('width');
-  img.removeAttribute('height');
-  img.style.width = '100%';
-  img.style.height = 'auto';
-
-  img.parentNode.insertBefore(wrapper, img);
-  wrapper.appendChild(img);
-  ensureImageHandles(wrapper);
-}
 
 function createResizableImage(src) {
   const wrapper = document.createElement('div');
   wrapper.className = 'resizable-img-wrapper align-left';
   wrapper.contentEditable = 'false';
-  wrapper.style.width = '360px';
+  wrapper.style.width = '420px';
 
   const img = document.createElement('img');
   img.src = src;
-  img.style.width = '100%';
-  img.style.height = 'auto';
   wrapper.appendChild(img);
 
-  ensureImageHandles(wrapper);
+  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
+    const handle = document.createElement('div');
+    handle.className = `img-handle ${pos}`;
+    wrapper.appendChild(handle);
+  });
+
   insertNodeAtCursor(wrapper);
+  const br = document.createElement('p');
+  br.innerHTML = '<br>';
+  wrapper.after(br);
+  setupImageResize(wrapper);
 }
 
 function showImageMenu(wrapper) {
   if (!floatingImageMenu || !wrapper) return;
-  activeImageWrapper = wrapper;
   const rect = wrapper.getBoundingClientRect();
   floatingImageMenu.style.display = 'flex';
-  floatingImageMenu.style.top = Math.max(52, rect.top - 44) + 'px';
+  floatingImageMenu.style.top = Math.max(50, rect.top - 42) + 'px';
   floatingImageMenu.style.left = Math.max(16, rect.left) + 'px';
 }
 
 function hideImageMenu() {
   if (floatingImageMenu) floatingImageMenu.style.display = 'none';
-  activeImageWrapper = null;
 }
 
 function clearImageSelections() {
-  document.querySelectorAll('.resizable-img-wrapper.selected').forEach(w => w.classList.remove('selected'));
+  editorCanvas.querySelectorAll('.resizable-img-wrapper.selected').forEach(w => w.classList.remove('selected'));
+  activeImageWrapper = null;
   hideImageMenu();
 }
 
-function setupImageResizer(wrapper) {
-  ensureImageHandles(wrapper);
-}
-
-editorCanvas.addEventListener('mousedown', (e) => {
-  const bullet = e.target.closest('.list-bullet-marker');
-  if (bullet) {
-    e.preventDefault();
-    e.stopPropagation();
-    openBulletEditorForMarker(bullet);
-    return;
-  }
-
-  const handle = e.target.closest('.img-handle');
-  if (handle) {
-    const wrapper = handle.closest('.resizable-img-wrapper');
-    if (!wrapper) return;
-    e.preventDefault();
-    e.stopPropagation();
-    pushUndoState();
-    clearImageSelections();
-    wrapper.classList.add('selected');
-    showImageMenu(wrapper);
-
-    const startX = e.clientX;
-    const startWidth = wrapper.offsetWidth;
-    const isLeft = handle.classList.contains('nw') || handle.classList.contains('sw');
-
-    function onMouseMove(moveEvent) {
-      const delta = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
-      wrapper.style.width = Math.max(60, startWidth + delta) + 'px';
-      showImageMenu(wrapper);
-    }
-    function onMouseUp() {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      recordPostActionState();
-      scheduleAutoSave();
-    }
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-    return;
-  }
-
-  const clickedWrapper = e.target.closest('.resizable-img-wrapper');
-  const clickedImg = e.target.tagName === 'IMG' ? e.target : null;
-
-  if (clickedWrapper || clickedImg) {
-    e.preventDefault();
-    e.stopPropagation();
-    let targetWrapper = clickedWrapper;
-    if (!targetWrapper && clickedImg) {
-      wrapExistingImgElement(clickedImg);
-      targetWrapper = clickedImg.closest('.resizable-img-wrapper');
-    }
-    if (targetWrapper) {
-      ensureImageHandles(targetWrapper);
-      clearImageSelections();
-      targetWrapper.classList.add('selected');
-      showImageMenu(targetWrapper);
-      window.getSelection()?.removeAllRanges();
-    }
-  }
-}, true);
-
-document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('.resizable-img-wrapper') &&
-      e.target.tagName !== 'IMG' &&
-      !e.target.closest('#floating-image-menu')) {
-    clearImageSelections();
-  }
-});
-
 function setActiveImageAlignment(align) {
-  const target = activeImageWrapper || editorCanvas.querySelector('.resizable-img-wrapper.selected');
-  if (!target) return;
-
+  if (!activeImageWrapper) return;
   pushUndoState();
-  target.classList.remove('align-left', 'align-center', 'align-right');
-  target.classList.add('align-' + align);
-
-  if (align === 'center') {
-    target.style.marginLeft = 'auto';
-    target.style.marginRight = 'auto';
-  } else if (align === 'right') {
-    target.style.marginLeft = 'auto';
-    target.style.marginRight = '0';
-  } else {
-    target.style.marginLeft = '0';
-    target.style.marginRight = 'auto';
-  }
-
-  showImageMenu(target);
+  activeImageWrapper.classList.remove('align-left', 'align-center', 'align-right');
+  activeImageWrapper.classList.add('align-' + align);
+  showImageMenu(activeImageWrapper);
   recordPostActionState();
   scheduleAutoSave();
 }
@@ -4817,155 +5008,96 @@ document.getElementById('img-align-right')?.addEventListener('click', (e) => {
 
 document.getElementById('img-delete-btn')?.addEventListener('click', (e) => {
   e.stopPropagation();
-  const target = activeImageWrapper || editorCanvas.querySelector('.resizable-img-wrapper.selected');
-  if (!target) return;
-
+  if (!activeImageWrapper) return;
   pushUndoState();
-  target.remove();
-  hideImageMenu();
+  activeImageWrapper.remove();
+  clearImageSelections();
   recordPostActionState();
   scheduleAutoSave();
 });
 
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Backspace' && e.key !== 'Delete') return;
-
-  const activeTag = document.activeElement?.tagName;
-  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
-
-  if (selectedBullets.length > 0 || activeBulletEl) {
-    e.preventDefault();
+function setupImageResize(wrapper) {
+  wrapper.addEventListener('click', (e) => {
     e.stopPropagation();
-    deleteSelectedListBullets();
-    return;
-  }
+    clearCalloutSelections();
+    editorCanvas.querySelectorAll('.resizable-img-wrapper.selected').forEach(w => w.classList.remove('selected'));
+    wrapper.classList.add('selected');
+    activeImageWrapper = wrapper;
+    showImageMenu(wrapper);
+  });
 
-  const selectedImgWrapper = editorCanvas.querySelector('.resizable-img-wrapper.selected');
-  if (!selectedImgWrapper) return;
+  wrapper.querySelectorAll('.img-handle').forEach(handle => {
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndoState();
+      const startX = e.clientX;
+      const startWidth = wrapper.offsetWidth;
+      const isLeft = handle.classList.contains('nw') || handle.classList.contains('sw');
 
-  e.preventDefault();
-  e.stopPropagation();
-  pushUndoState();
-  selectedImgWrapper.remove();
-  hideImageMenu();
-  recordPostActionState();
-  scheduleAutoSave();
-}, true);
-
-/* ==========================================================================
-   CONTROLE DOS MARCADORES / DESTAQUES (4 CANTOS + MENU FLUTUANTE)
-   ========================================================================== */
-function ensureCalloutHandles(box) {
-  if (!box) return;
-  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
-    if (!box.querySelector(`.callout-handle.${pos}`)) {
-      const handle = document.createElement('div');
-      handle.className = `callout-handle ${pos}`;
-      handle.contentEditable = 'false';
-      box.appendChild(handle);
-    }
+      function onMouseMove(moveEvent) {
+        const delta = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
+        wrapper.style.width = Math.max(80, startWidth + delta) + 'px';
+        if (activeImageWrapper === wrapper) {
+          showImageMenu(wrapper);
+        }
+      }
+      function onMouseUp() {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        recordPostActionState();
+        scheduleAutoSave();
+      }
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
   });
 }
 
-function setupCalloutInteractions(box) {
-  ensureCalloutHandles(box);
-  clearAllBackgroundsFromFragment(box);
-}
-
+/* ==========================================================================
+   MARCADORES (CALLOUTS): REDIMENSIONAMENTO, ALINHAMENTO E MENU FLUTUANTE
+   ========================================================================== */
 function showCalloutMenu(box) {
   if (!floatingCalloutMenu || !box) return;
-  activeCalloutBox = box;
   const rect = box.getBoundingClientRect();
   floatingCalloutMenu.style.display = 'flex';
-  floatingCalloutMenu.style.top = Math.max(52, rect.top - 44) + 'px';
+  floatingCalloutMenu.style.top = Math.max(50, rect.top - 42) + 'px';
   floatingCalloutMenu.style.left = Math.max(16, rect.left) + 'px';
 }
 
 function hideCalloutMenu() {
   if (floatingCalloutMenu) floatingCalloutMenu.style.display = 'none';
-  activeCalloutBox = null;
 }
 
 function clearCalloutSelections() {
   editorCanvas.querySelectorAll('.callout-box.selected').forEach(b => b.classList.remove('selected'));
+  activeCalloutBox = null;
   hideCalloutMenu();
 }
 
-editorCanvas.addEventListener('mousedown', (e) => {
-  const handle = e.target.closest('.callout-handle');
-  if (handle) {
-    const box = handle.closest('.callout-box');
-    if (!box) return;
-    e.preventDefault();
-    e.stopPropagation();
-    pushUndoState();
-    clearCalloutSelections();
-    box.classList.add('selected');
-    showCalloutMenu(box);
-
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const startWidth = box.offsetWidth;
-    const startHeight = box.offsetHeight;
-    const maxWidth = editorCanvas.clientWidth;
-    const isLeft = handle.classList.contains('nw') || handle.classList.contains('sw');
-    const isTop = handle.classList.contains('nw') || handle.classList.contains('ne');
-
-    function onMouseMove(moveEvent) {
-      const deltaX = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
-      const deltaY = isTop ? (startY - moveEvent.clientY) : (moveEvent.clientY - startY);
-      box.style.width = Math.min(maxWidth, Math.max(140, startWidth + deltaX)) + 'px';
-      box.style.minHeight = Math.max(40, startHeight + deltaY) + 'px';
-      showCalloutMenu(box);
-    }
-
-    function onMouseUp() {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      recordPostActionState();
-      scheduleAutoSave();
-    }
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-    return;
-  }
-
-  const clickedBox = e.target.closest('.callout-box');
-  if (clickedBox) {
-    ensureCalloutHandles(clickedBox);
-    clearCalloutSelections();
-    clickedBox.classList.add('selected');
-    showCalloutMenu(clickedBox);
-  }
-}, true);
-
-document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('.callout-box') && !e.target.closest('#floating-callout-menu')) {
-    clearCalloutSelections();
-  }
-});
-
 function setActiveCalloutAlignment(align) {
-  const target = activeCalloutBox || editorCanvas.querySelector('.callout-box.selected');
-  if (!target) return;
-
+  if (!activeCalloutBox) return;
   pushUndoState();
-  target.classList.remove('align-left', 'align-center', 'align-right');
-  target.classList.add('align-' + align);
+  activeCalloutBox.classList.remove('align-left', 'align-center', 'align-right');
+  activeCalloutBox.classList.add('align-' + align);
 
-  if (align === 'center') {
-    target.style.marginLeft = 'auto';
-    target.style.marginRight = 'auto';
+  if (align === 'left') {
+    const indentSteps = parseInt(activeCalloutBox.dataset.indent || '0', 10) || 0;
+    activeCalloutBox.style.marginLeft = indentSteps > 0 ? `${indentSteps * 28}px` : '0px';
+    activeCalloutBox.style.marginRight = 'auto';
+  } else if (align === 'center') {
+    activeCalloutBox.dataset.indent = '0';
+    activeCalloutBox.style.maxWidth = '100%';
+    activeCalloutBox.style.marginLeft = 'auto';
+    activeCalloutBox.style.marginRight = 'auto';
   } else if (align === 'right') {
-    target.style.marginLeft = 'auto';
-    target.style.marginRight = '0';
-  } else {
-    target.style.marginLeft = '0';
-    target.style.marginRight = 'auto';
+    activeCalloutBox.dataset.indent = '0';
+    activeCalloutBox.style.maxWidth = '100%';
+    activeCalloutBox.style.marginLeft = 'auto';
+    activeCalloutBox.style.marginRight = '0px';
   }
 
-  showCalloutMenu(target);
+  showCalloutMenu(activeCalloutBox);
   recordPostActionState();
   scheduleAutoSave();
 }
@@ -4987,159 +5119,152 @@ document.getElementById('callout-align-right')?.addEventListener('click', (e) =>
 
 document.getElementById('callout-delete-btn')?.addEventListener('click', (e) => {
   e.stopPropagation();
-  const target = activeCalloutBox || editorCanvas.querySelector('.callout-box.selected');
-  if (!target) return;
-
+  if (!activeCalloutBox) return;
   pushUndoState();
-  target.remove();
-  hideCalloutMenu();
+  activeCalloutBox.remove();
+  clearCalloutSelections();
   recordPostActionState();
   scheduleAutoSave();
 });
 
-/* ==========================================================================
-   MINI MENUS FLUTUANTES ARRASTÁVEIS, REBIND DE MARCADORES E AUTO-SAVE
-   ========================================================================== */
-function hideFloatingTextMenu() {
-  const menu = document.getElementById('floating-text-menu');
-  if (menu) menu.style.display = 'none';
-}
+function setupCalloutInteractions(box) {
+  if (!box) return;
+  box.querySelectorAll('.callout-handle').forEach(h => h.remove());
 
-function updateFloatingTextMenu() {
-  const menu = document.getElementById('floating-text-menu');
-  const sel = window.getSelection();
-  const hasMulti = editorCanvas.querySelectorAll('.ctrl-multi-selected').length > 0;
-
-  if ((sel && sel.rangeCount > 0 && !sel.isCollapsed && editorCanvas.contains(sel.anchorNode)) || hasMulti) {
-    const rect = hasMulti
-      ? editorCanvas.querySelector('.ctrl-multi-selected').getBoundingClientRect()
-      : sel.getRangeAt(0).getBoundingClientRect();
-
-    const wasHidden = menu.style.display !== 'flex';
-    menu.style.display = 'flex';
-
-    const menuW = menu.offsetWidth || 380;
-    const menuH = menu.offsetHeight || 38;
-    const margin = 12;
-
-    if (wasHidden) {
-      let leftPos = rect.left;
-      if (leftPos + menuW > window.innerWidth - margin) {
-        leftPos = window.innerWidth - menuW - margin;
-      }
-      leftPos = Math.max(margin, leftPos);
-
-      let topPos = rect.top - menuH - 8;
-      if (topPos < 52) {
-        topPos = Math.min(window.innerHeight - menuH - margin, rect.bottom + 8);
-      }
-
-      menu.style.left = leftPos + 'px';
-      menu.style.top = topPos + 'px';
-    } else {
-      const curLeft = parseFloat(menu.style.left) || margin;
-      const curTop = parseFloat(menu.style.top) || 56;
-      menu.style.left = Math.max(margin, Math.min(window.innerWidth - menuW - margin, curLeft)) + 'px';
-      menu.style.top = Math.max(52, Math.min(window.innerHeight - menuH - margin, curTop)) + 'px';
-    }
-  } else if (!document.activeElement.closest('#floating-text-menu')) {
-    menu.style.display = 'none';
+  if (!box.classList.contains('align-left') &&
+      !box.classList.contains('align-center') &&
+      !box.classList.contains('align-right')) {
+    box.classList.add('align-left');
   }
-}
 
-// Oculta o menu flutuante de texto ao clicar em qualquer botão de outro menu/barra
-document.addEventListener('mousedown', (e) => {
-  const clickedBtn = e.target.closest('button, select, label.ft-color-icon-label, .table-grid-cell, .list-bullet-marker');
-  if (!clickedBtn) return;
+  // Garante um contêiner interno dedicado ao texto editável do marcador
+  let contentDiv = box.querySelector(':scope > .callout-content');
+  if (!contentDiv) {
+    contentDiv = document.createElement('div');
+    contentDiv.className = 'callout-content';
+    contentDiv.style.margin = '0';
 
-  if (!e.target.closest('#floating-text-menu') &&
-      !e.target.closest('#color-palette-popover') &&
-      !e.target.closest('#ft-align-popover') &&
-      !e.target.closest('#spacing-popover')) {
-    hideFloatingTextMenu();
-  }
-}, true);
-
-function makeMenuDraggable(menuEl, handleEl) {
-  if (!menuEl || !handleEl) return;
-  let isDragging = false, offsetX = 0, offsetY = 0;
-  handleEl.addEventListener('mousedown', (e) => {
-    isDragging = true;
-    offsetX = e.clientX - menuEl.offsetLeft;
-    offsetY = e.clientY - menuEl.offsetTop;
-    e.preventDefault();
-    e.stopPropagation();
-  });
-  document.addEventListener('mousemove', (e) => {
-    if (!isDragging) return;
-    menuEl.style.left = Math.max(4, Math.min(window.innerWidth - 60, e.clientX - offsetX)) + 'px';
-    menuEl.style.top = Math.max(4, Math.min(window.innerHeight - 40, e.clientY - offsetY)) + 'px';
-  });
-  document.addEventListener('mouseup', () => isDragging = false);
-}
-
-makeMenuDraggable(document.getElementById('floating-text-menu'), document.getElementById('floating-text-drag'));
-makeMenuDraggable(document.getElementById('floating-table-menu'), document.getElementById('floating-table-drag'));
-makeMenuDraggable(bulletPopover, document.getElementById('bullet-popover-drag'));
-makeMenuDraggable(floatingImageMenu, document.getElementById('floating-image-drag'));
-makeMenuDraggable(floatingCalloutMenu, document.getElementById('floating-callout-drag'));
-
-function migrateLegacyListItems() {
-  editorCanvas.querySelectorAll('ul.custom-list li').forEach(li => {
-    const bullet = li.querySelector('.list-bullet-marker');
-    if (!bullet) return;
-
-    li.style.display = 'flex';
-    li.style.alignItems = 'baseline';
-    li.style.flexWrap = 'nowrap';
-    bullet.style.flexShrink = '0';
-
-    if (!li.dataset.level) {
-      const ml = parseInt(li.style.marginLeft || '0', 10);
-      li.dataset.level = String(ml > 0 ? Math.round(ml / 28) : 0);
-    }
-
-    if (!li.querySelector('.list-item-content')) {
-      const contentSpan = document.createElement('span');
-      contentSpan.className = 'list-item-content';
-      contentSpan.style.display = 'inline-block';
-      contentSpan.style.flex = '1';
-      contentSpan.style.minWidth = '0';
-      contentSpan.style.whiteSpace = 'pre-wrap';
-      const toMove = [];
-      li.childNodes.forEach(n => {
-        if (n !== bullet) toMove.push(n);
-      });
-      toMove.forEach(n => contentSpan.appendChild(n));
-      if (!contentSpan.textContent.replace(/\u200B/g, '').trim() && !contentSpan.querySelector('img')) {
-        contentSpan.textContent = '\u200B';
+    const nodesToMove = Array.from(box.childNodes).filter(n => {
+      if (n.nodeType === 1) {
+        return !n.classList.contains('callout-badge-title') && !n.classList.contains('callout-handle');
       }
-      li.appendChild(contentSpan);
-    } else {
-      const box = li.querySelector('.list-item-content');
-      box.style.display = 'inline-block';
-      box.style.flex = '1';
-      box.style.minWidth = '0';
-      box.style.whiteSpace = 'pre-wrap';
+      return true;
+    });
+
+    nodesToMove.forEach(n => contentDiv.appendChild(n));
+    if (!contentDiv.textContent.trim() && !contentDiv.querySelector('img, ul, ol, table, br')) {
+      const p = document.createElement('p');
+      p.style.margin = '0';
+      p.innerHTML = '<br>';
+      contentDiv.appendChild(p);
+    }
+    box.appendChild(contentDiv);
+  }
+
+  // Remove qualquer fundo branco residual dentro de marcadores antigos ou colados
+  box.querySelectorAll('*').forEach(el => {
+    if (el.classList.contains('callout-handle')) return;
+    el.removeAttribute('bgcolor');
+    if (el.style) {
+      el.style.removeProperty('background');
+      el.style.removeProperty('background-color');
+    }
+  });
+
+  ['nw', 'ne', 'sw', 'se'].forEach(pos => {
+    const handle = document.createElement('div');
+    handle.className = `callout-handle ${pos}`;
+    handle.contentEditable = 'false';
+    handle.title = 'Arraste para redimensionar o destaque';
+    box.appendChild(handle);
+
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndoState();
+      clearImageSelections();
+
+      editorCanvas.querySelectorAll('.callout-box.selected').forEach(b => b.classList.remove('selected'));
+      box.classList.add('selected');
+      activeCalloutBox = box;
+      showCalloutMenu(box);
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startWidth = box.offsetWidth;
+      const startHeight = box.offsetHeight;
+      const isLeft = pos === 'nw' || pos === 'sw';
+      const isTop = pos === 'nw' || pos === 'ne';
+
+      function onMouseMove(moveEvent) {
+        const deltaX = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX);
+        const deltaY = isTop ? (startY - moveEvent.clientY) : (moveEvent.clientY - startY);
+        const maxParentW = box.parentElement ? box.parentElement.clientWidth : 900;
+        const newW = Math.max(140, Math.min(maxParentW, startWidth + deltaX));
+        const newH = Math.max(38, startHeight + deltaY);
+
+        box.style.width = newW + 'px';
+        box.style.minHeight = newH + 'px';
+        showCalloutMenu(box);
+      }
+
+      function onMouseUp() {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        recordPostActionState();
+        scheduleAutoSave();
+      }
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  });
+
+  box.addEventListener('click', (e) => {
+    if (e.target.closest('.callout-handle')) return;
+    clearImageSelections();
+    editorCanvas.querySelectorAll('.callout-box.selected').forEach(b => b.classList.remove('selected'));
+    box.classList.add('selected');
+    activeCalloutBox = box;
+    showCalloutMenu(box);
+
+    // Se o usuário clicou na moldura externa (fora do texto), posiciona o cursor no texto interno
+    const contentArea = box.querySelector(':scope > .callout-content');
+    if (contentArea && !contentArea.contains(e.target)) {
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        range.selectNodeContents(contentArea);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
     }
   });
 }
 
 function normalizeAllBlocksLineHeight() {
-  const blocks = editorCanvas.querySelectorAll('p, div:not(.callout-box):not(.callout-content):not(.resizable-img-wrapper):not(.img-handle):not(.callout-handle):not(.col-resizer):not(.row-resizer):not(.table-corner-resizer), li, blockquote');
-  blocks.forEach(blk => {
-    const customSpacing = blk.dataset.lineSpacing;
-    const baseFontSize = parseFloat(window.getComputedStyle(blk).fontSize) || 15;
-    const targetLineHeight = customSpacing !== undefined
-      ? (baseFontSize + parseFloat(customSpacing)) + 'px'
+  editorCanvas.querySelectorAll('p, div, li').forEach(blk => {
+    if (blk === editorCanvas ||
+        blk.classList.contains('callout-box') ||
+        blk.classList.contains('callout-content') ||
+        blk.classList.contains('resizable-img-wrapper') ||
+        blk.classList.contains('img-handle') ||
+        blk.classList.contains('callout-handle') ||
+        blk.classList.contains('col-resizer') ||
+        blk.classList.contains('row-resizer') ||
+        blk.classList.contains('table-corner-resizer') ||
+        blk.classList.contains('list-item-content')) return;
+
+    const compFontSize = parseFloat(window.getComputedStyle(blk).fontSize) || 15;
+    const targetLH = blk.dataset.lineSpacing !== undefined
+      ? (compFontSize + parseFloat(blk.dataset.lineSpacing)) + 'px'
       : '1.35';
 
-    blk.style.lineHeight = targetLineHeight;
-
+    blk.style.lineHeight = targetLH;
     blk.querySelectorAll('span, b, strong, i, em, u, a').forEach(inlineEl => {
-      if (inlineEl.classList.contains('list-bullet-marker')) return;
-      if (inlineEl.style.lineHeight && inlineEl.style.lineHeight !== targetLineHeight) {
-        inlineEl.style.lineHeight = targetLineHeight;
+      if (!inlineEl.classList.contains('list-bullet-marker')) {
+        inlineEl.style.lineHeight = targetLH;
       }
     });
   });
@@ -5147,50 +5272,215 @@ function normalizeAllBlocksLineHeight() {
 
 function rebindDynamicElements() {
   editorCanvas.querySelectorAll('.editor-table').forEach(setupTableInteractions);
-  editorCanvas.querySelectorAll('img').forEach(wrapExistingImgElement);
-  editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResizer);
+  editorCanvas.querySelectorAll('.resizable-img-wrapper').forEach(setupImageResize);
   editorCanvas.querySelectorAll('.callout-box').forEach(setupCalloutInteractions);
-  migrateLegacyListItems();
   normalizeAllBlocksLineHeight();
+
+  editorCanvas.querySelectorAll('ul.custom-list li').forEach((li, idx) => {
+    if (!li.dataset.level) {
+      const ml = parseInt(li.style.marginLeft || '0', 10) || 0;
+      li.dataset.level = String(Math.round(ml / 28));
+    }
+    li.style.display = 'flex';
+    li.style.alignItems = 'baseline';
+    li.style.flexWrap = 'nowrap';
+
+    let bullet = li.querySelector('.list-bullet-marker');
+    if (!bullet) {
+      bullet = document.createElement('span');
+      bullet.className = 'list-bullet-marker';
+      bullet.contentEditable = 'false';
+      bullet.textContent = formatSequenceMarker('•', idx);
+      bullet.style.color = activeListColor || '#1976d2';
+      bullet.style.fontSize = '15px';
+      bullet.style.flexShrink = '0';
+      li.insertBefore(bullet, li.firstChild);
+    }
+
+    let contentBox = li.querySelector('.list-item-content');
+    if (!contentBox) {
+      contentBox = document.createElement('span');
+      contentBox.className = 'list-item-content';
+      contentBox.style.display = 'inline-block';
+      contentBox.style.flex = '1';
+      contentBox.style.minWidth = '0';
+      contentBox.style.whiteSpace = 'pre-wrap';
+
+      const nodesToMove = [];
+      li.childNodes.forEach(node => {
+        if (node !== bullet) nodesToMove.push(node);
+      });
+      nodesToMove.forEach(node => contentBox.appendChild(node));
+
+      if (contentBox.textContent.trim().length === 0 && !contentBox.querySelector('img')) {
+        contentBox.textContent = '\u200B';
+      }
+      li.appendChild(contentBox);
+    }
+  });
 }
 
-// Fecha popovers ao clicar fora
-document.addEventListener('click', (e) => {
+/* ==========================================================================
+   MENUS FLUTUANTES ARRASTÁVEIS E POPOVER DO SÍMBOLO DA LISTA
+   ========================================================================== */
+function makeDraggable(menuEl, handleEl) {
+  if (!menuEl || !handleEl) return;
+  let isDragging = false, offsetX = 0, offsetY = 0;
+  handleEl.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    const rect = menuEl.getBoundingClientRect();
+    offsetX = e.clientX - rect.left;
+    offsetY = e.clientY - rect.top;
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    menuEl.style.left = Math.max(8, Math.min(window.innerWidth - menuEl.offsetWidth - 8, e.clientX - offsetX)) + 'px';
+    menuEl.style.top = Math.max(50, Math.min(window.innerHeight - menuEl.offsetHeight - 8, e.clientY - offsetY)) + 'px';
+  });
+  document.addEventListener('mouseup', () => { isDragging = false; });
+}
+
+makeDraggable(document.getElementById('floating-text-menu'), document.getElementById('floating-text-drag'));
+makeDraggable(document.getElementById('floating-table-menu'), document.getElementById('floating-table-drag'));
+makeDraggable(bulletPopover, document.getElementById('bullet-popover-drag'));
+makeDraggable(floatingImageMenu, document.getElementById('floating-image-drag'));
+makeDraggable(floatingCalloutMenu, document.getElementById('floating-callout-drag'));
+
+function updateFloatingTextMenu() {
+  const menu = document.getElementById('floating-text-menu');
+  const sel = window.getSelection();
+  const hasMulti = editorCanvas.querySelectorAll('.ctrl-multi-selected').length > 0;
+
+  if (!hasMulti && (!sel || sel.rangeCount === 0 || sel.isCollapsed || !editorCanvas.contains(sel.anchorNode))) {
+    menu.style.display = 'none';
+    return;
+  }
+
+  let rect;
+  if (hasMulti) {
+    rect = editorCanvas.querySelector('.ctrl-multi-selected').getBoundingClientRect();
+  } else {
+    rect = sel.getRangeAt(0).getBoundingClientRect();
+  }
+
+  if (rect.width === 0 && rect.height === 0) {
+    menu.style.display = 'none';
+    return;
+  }
+
+  menu.style.display = 'flex';
+  const menuWidth = menu.offsetWidth || 430;
+  const menuHeight = menu.offsetHeight || 38;
+  const topToolbarHeight = 52;
+  const margin = 10;
+
+  let topPos = rect.top - menuHeight - 8;
+  if (topPos < topToolbarHeight) {
+    topPos = rect.bottom + 8;
+  }
+  topPos = Math.max(topToolbarHeight, Math.min(window.innerHeight - menuHeight - margin, topPos));
+
+  let leftPos = rect.left;
+  leftPos = Math.max(margin, Math.min(window.innerWidth - menuWidth - margin, leftPos));
+
+  menu.style.top = topPos + 'px';
+  menu.style.left = leftPos + 'px';
+}
+
+document.addEventListener('selectionchange', () => {
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
+    savedSelectionRange = sel.getRangeAt(0).cloneRange();
+    updateFloatingTextMenu();
+  }
+});
+
+editorCanvas.addEventListener('click', (e) => {
+  const bullet = e.target.closest('.list-bullet-marker');
+  if (bullet) {
+    e.stopPropagation();
+
+    if (e.ctrlKey || e.metaKey) {
+      if (bullet.classList.contains('bullet-selected')) {
+        bullet.classList.remove('bullet-selected');
+        selectedBullets = selectedBullets.filter(b => b !== bullet);
+      } else {
+        bullet.classList.add('bullet-selected');
+        selectedBullets.push(bullet);
+        activeBulletEl = bullet;
+      }
+      const titleEl = document.getElementById('bullet-popover-title');
+      if (titleEl) titleEl.textContent = selectedBullets.length > 1 ? `Editar (${selectedBullets.length} itens)` : 'Editar Símbolo';
+      return;
+    }
+
+    openBulletEditorForMarker(bullet);
+  }
+});
+
+document.addEventListener('mousedown', (e) => {
+  // Clicar em qualquer botão de outro menu ou barra de ferramentas oculta o menu flutuante de texto
+  if (!e.target.closest('#floating-text-menu') &&
+      !e.target.closest('#ft-align-popover') &&
+      !e.target.closest('#editor-canvas')) {
+    const ftMenu = document.getElementById('floating-text-menu');
+    if (ftMenu) ftMenu.style.display = 'none';
+    if (ftAlignPopover) ftAlignPopover.style.display = 'none';
+  }
+
+  if (!e.target.closest('#bullet-editor-popover') && !e.target.closest('.list-bullet-marker')) {
+    if (bulletPopover) bulletPopover.style.display = 'none';
+    clearBulletSelections();
+  }
+  if (!e.target.closest('#floating-image-menu') && !e.target.closest('.resizable-img-wrapper')) {
+    clearImageSelections();
+  }
+  if (!e.target.closest('#floating-callout-menu') && !e.target.closest('.callout-box')) {
+    clearCalloutSelections();
+  }
   if (!e.target.closest('.custom-popover') &&
-      !e.target.closest('.icon-only-color-btn') &&
-      !e.target.closest('#styles-menu-btn') &&
-      !e.target.closest('#callouts-menu-btn') &&
-      !e.target.closest('#list-menu-btn') &&
+      !e.target.closest('#text-color-menu-btn') &&
+      !e.target.closest('#ft-text-color-btn') &&
+      !e.target.closest('#highlight-color-menu-btn') &&
+      !e.target.closest('#ft-highlight-btn') &&
       !e.target.closest('#spacing-menu-btn') &&
       !e.target.closest('#ft-spacing-btn') &&
       !e.target.closest('#ft-align-menu-btn') &&
       !e.target.closest('#insert-table-btn') &&
+      !e.target.closest('#list-menu-btn') &&
+      !e.target.closest('#styles-menu-btn') &&
+      !e.target.closest('#callouts-menu-btn') &&
       !e.target.closest('#index-menu-btn') &&
-      !e.target.closest('#floating-index-toggle-btn') &&
-      !e.target.closest('.list-bullet-marker') &&
-      !e.target.closest('#bullet-editor-popover')) {
+      !e.target.closest('#floating-index-toggle-btn')) {
     closeAllPopovers();
-    bulletPopover.style.display = 'none';
-    clearBulletSelections();
   }
 });
 
+/* ==========================================================================
+   UTILITÁRIOS E AUTO-SAVE
+   ========================================================================== */
 function insertNodeAtCursor(node) {
   const sel = window.getSelection();
   if (sel && sel.rangeCount > 0 && editorCanvas.contains(sel.anchorNode)) {
     const range = sel.getRangeAt(0);
-    range.collapse(false);
+    range.deleteContents();
     range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
   } else {
     editorCanvas.appendChild(node);
   }
 }
 
 function getClosestBlock(node) {
-  let curr = node.nodeType === 3 ? node.parentElement : node;
+  let curr = node?.nodeType === 3 ? node.parentElement : node;
   while (curr && curr !== editorCanvas) {
-    if (['P', 'DIV', 'H1', 'H2', 'H3', 'LI', 'BLOCKQUOTE'].includes(curr.tagName) &&
+    if (['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'BLOCKQUOTE', 'TD', 'TH'].includes(curr.tagName) &&
         !curr.classList.contains('list-item-content') &&
+        !curr.classList.contains('callout-box') &&
         !curr.classList.contains('callout-content')) {
       return curr;
     }
@@ -5199,31 +5489,28 @@ function getClosestBlock(node) {
   return null;
 }
 
-function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, m => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[m]);
-}
-
 function rgbToHex(rgb) {
-  if (!rgb || rgb.startsWith('#')) return rgb || '#000000';
-  const res = rgb.match(/\d+/g);
-  if (!res) return '#000000';
-  return '#' + res.slice(0, 3).map(x => parseInt(x, 10).toString(16).padStart(2, '0')).join('');
+  if (!rgb) return '#1976d2';
+  if (rgb.startsWith('#')) return rgb;
+  const match = rgb.match(/\d+/g);
+  if (!match || match.length < 3) return '#1976d2';
+  return '#' + match.slice(0, 3).map(x => parseInt(x, 10).toString(16).padStart(2, '0')).join('');
 }
 
-let saveTimer = null;
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+let autoSaveTimer = null;
 function scheduleAutoSave() {
-  setSyncStatus('saving', 'Alterações pendentes...');
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveCurrentPageToSupabase(), 800);
+  clearTimeout(autoSaveTimer);
+  setSyncStatus('saving', 'Alterações não salvas...');
+  autoSaveTimer = setTimeout(saveCurrentPageToSupabase, 1200);
 }
 
 editorCanvas.addEventListener('input', () => {
   clearTimeout(typingUndoTimer);
-  typingUndoTimer = setTimeout(() => {
-    commitTypingSnapshot();
-  }, 450);
+  typingUndoTimer = setTimeout(commitTypingSnapshot, 700);
   refreshFloatingIndexIfOpen();
   scheduleAutoSave();
 });
@@ -5231,5 +5518,5 @@ editorCanvas.addEventListener('input', () => {
 document.getElementById('page-title-input')?.addEventListener('input', scheduleAutoSave);
 document.getElementById('undo-btn')?.addEventListener('click', performUndo);
 
-// Inicializa
+// Inicializa o app
 initAuth();
